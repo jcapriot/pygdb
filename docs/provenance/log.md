@@ -4363,3 +4363,38 @@ compressed, class 202; 2,831 administrative, class 100).
    all 1,247 channels) was described as matching this "scale factor"
    convention; that support is now gone. It stays [UNKNOWN]: no real
    channel has a non-1.0 value there, and `pygdb.unseen` still flags one.
+
+## Session 19 -- blob-header baselines for the unseen-feature notices (2026-12-12)
+
+Prompted by a question after Session 18: the 0.125 increments in
+`DB_Mag_1212.gdb` and `DB_Mag_1213.gdb` hadn't raised an unseen-feature
+notice, because `pygdb.unseen` checked nothing in the blob headers. Asked
+to baseline everything constant across the corpus there too. Scripts: inline
+tallies over `GDB._ensure_blob_index()`, read-only. Recorded in notes.md
+section 6.2f.
+
+1. **Tallied every 4-byte header word by blob class** over 142,948 live
+   blobs (class 100: 2,831; class 200: 112,185; class 202: 27,932). Constant
+   per class: the magic and the class word itself. Plain `+24`/`+32` low
+   words are 0 on all but the 110 dummy-pair empties, and `+36` is the
+   float64 1.0 high word on the same 112,075. Compressed `+32`/`+40` low
+   words are 0 on all 27,932, with `+44` holding only the 1.0 and 0.125
+   high words (26,844 and 1,088).
+2. **Checked the facts a notice could rest on.** Every plain blob has a
+   valid type code at `+44` (none of the older header tails turns up on the
+   corpus). Every plain blob with a row count above 0 has a whole-number
+   start and increment 1.0 (112,075 of 112,075). Every compressed pair
+   decodes (27,932 of 27,932). The empty plain blobs (110, one file) all
+   hold -1e32/-1e32.
+3. **Excluded what isn't constant:** `n_pages` against `n_pages_dup` differ
+   on 685 blobs, so that is not a baseline. The administrative `+28` word
+   has six values. The 110 dummy-pair blobs are one file, so they are not
+   checked either (decision: too thin to call a variation "unseen").
+4. **Wired into the reader.** Three notices, once per file each: a class
+   other than 100, 200 or 202; a plain data blob whose pair isn't a
+   whole-number start with increment 1.0; a compressed blob whose pair
+   doesn't decode. A compressed increment's value is not checked (1.0,
+   0.125 and 0.1 are all known). All 52 corpus files open with no notice
+   (`test_no_unseen_feature_notice_on_any_real_file` now builds the blob
+   index too), and the notice and the report were read end to end on a
+   corpus file with one plain blob's increment patched to 0.5.

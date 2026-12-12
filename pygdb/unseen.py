@@ -4,7 +4,8 @@ Notices for format features this reader has never seen.
 What is still unknown about the `.gdb` format (docs/spec.md section 11,
 GitHub issue #11) can mostly only be settled by a file that shows
 something no file in this project's corpus has: a second user, an unknown
-projection method, a channel scale other than 1.0. The reader already
+projection method, a channel scale other than 1.0, a plain blob whose
+fiducial increment isn't 1.0. The reader already
 decodes the fields where those would show up, so when a file breaks one
 of those "every file seen so far" facts it issues a
 `GDBUnseenFeatureWarning`. The data is still read normally; the notice
@@ -158,6 +159,16 @@ IPJ_MEMBER_TAILS = {
 }
 # The `Database Extension Objects` payload length (+24), 49 of 49 files.
 EXT_PAYLOAD_LENGTH = 80
+# Blob header class (+20, docs/spec.md section 6.3): 142,948 of 142,948 live
+# blobs in the corpus are administrative (100), plain data (200) or
+# compressed data (202).
+BLOB_CLASSES_SEEN = frozenset({100, 200, 202})
+# A non-empty plain data blob's fiducial pair (+24/+32, section 6.3): a
+# whole-number start and an increment of exactly 1.0 on 112,075 of 112,075
+# blobs. (Empty plain blobs hold the dummy -1e32 there and aren't checked.)
+# A compressed blob's pair only has to decode: its increment is 1.0, 0.125
+# in the corpus and 0.1 in files outside it, so its value isn't a baseline.
+PLAIN_FID_INCREMENT = 1.0
 
 
 # -- Checks: each `_find_*` returns findings, each `check_*` emits them --------
@@ -209,6 +220,98 @@ def check_channels(path: str, channels) -> None:
     """Notice genuine channel records whose `+108`/`+116` differ from every
     channel seen."""
     _emit(path, _find_channels(channels))
+
+
+def _blob_header_dump(path: str, blob) -> str:
+    """The flagged blob's header as hex, with its write time (`+16`) zeroed.
+    Empty if the file can't be read back."""
+    size = 56 if blob.reserved_200 == 202 else 48
+    try:
+        with open(path, "rb") as f:
+            f.seek(blob.offset)
+            raw = bytearray(f.read(size))
+    except OSError:
+        return ""
+    raw[16:20] = bytes(4)
+    return f"blob {blob.blob_index} header (write time zeroed):\n" + _hexdump(
+        bytes(raw)
+    )
+
+
+def _find_blobs(path: str, blobs: Iterable) -> list[Finding]:
+    # gdb_reader imports this module, so it can only be imported here.
+    from .gdb_reader import GS_TYPE_NAMES
+
+    classes, plain, compressed = [], [], []
+    for blob in blobs:
+        cls = blob.reserved_200
+        if cls not in BLOB_CLASSES_SEEN:
+            classes.append(blob)
+            continue
+        if cls == 200:
+            modern = blob.gs_type_code in GS_TYPE_NAMES or -256 <= blob.gs_type_code < 0
+            if not modern or blob.row_count <= 0:
+                continue  # an older header tail, or an empty blob's dummy pair
+            if (
+                blob.fid_start is None
+                or not blob.fid_start.is_integer()
+                or blob.fid_increment != PLAIN_FID_INCREMENT
+            ):
+                plain.append(blob)
+        elif cls == 202 and blob.fid_start is None:
+            compressed.append(blob)
+
+    def describe(blob) -> str:
+        if blob.fid_start is None:
+            return f"blob {blob.blob_index}: pair doesn't decode"
+        return (
+            f"blob {blob.blob_index}: start {blob.fid_start!r}, "
+            f"increment {blob.fid_increment!r}"
+        )
+
+    findings = []
+    if classes:
+        findings.append(
+            Finding(
+                "blob class",
+                "; ".join(
+                    f"blob {b.blob_index}: class {b.reserved_200}"
+                    for b in classes[:_MAX_LISTED]
+                )
+                + " (always 100, 200 or 202 so far)",
+                "\n".join(_blob_header_dump(path, b) for b in classes[:_MAX_LISTED]),
+            )
+        )
+    if plain:
+        findings.append(
+            Finding(
+                "plain blob fiducial pair",
+                "; ".join(describe(b) for b in plain[:_MAX_LISTED])
+                + f" (always a whole-number start and increment {PLAIN_FID_INCREMENT!r}"
+                " so far)",
+                "\n".join(_blob_header_dump(path, b) for b in plain[:_MAX_LISTED]),
+            )
+        )
+    if compressed:
+        findings.append(
+            Finding(
+                "compressed blob fiducial pair",
+                "; ".join(describe(b) for b in compressed[:_MAX_LISTED])
+                + " (always a finite start and a positive increment so far)",
+                "\n".join(_blob_header_dump(path, b) for b in compressed[:_MAX_LISTED]),
+            )
+        )
+    return findings
+
+
+def check_blobs(path: str, blobs: Iterable) -> None:
+    """Notice blob headers unlike every blob seen: a class other than 100,
+    200 or 202, a plain data blob whose fiducial pair isn't a whole-number
+    start with increment 1.0, or a compressed blob whose pair doesn't
+    decode."""
+    if not _enabled():
+        return
+    _emit(path, _find_blobs(path, blobs))
 
 
 def _find_users(data: bytes, user_table_start: int, users_max: int) -> list[Finding]:
@@ -468,6 +571,9 @@ def unseen_feature_report(path: str) -> str:
     - channel `+108`/`+116`: each flagged channel's 128-byte record
       (name, type, format, display and array widths);
     - user table: nothing, since user records hold user names and paths;
+    - blob class or fiducial pair: each flagged blob's 48- or 56-byte header
+      (page counts, blob index, class, fiducial start and increment, row
+      count, type code), with its write time zeroed;
     - line type or line block: each flagged line's 128-byte record (name,
       category, date, number, flight, type, version);
     - projection method or slot 7: the projection record, `+104..+652`
@@ -494,6 +600,7 @@ def unseen_feature_report(path: str) -> str:
         try:
             _ = db.channels
             _ = db.lines
+            _ = db._ensure_blob_index()
         finally:
             db.close()
     finally:

@@ -27,7 +27,7 @@ from pygdb import (
     unseen,
     unseen_feature_report,
 )
-from pygdb.gdb_reader import BLOB_MAGIC
+from pygdb.gdb_reader import BLOB_MAGIC, BlobHeader, iter_blobs
 from pygdb.report import main as report_main
 
 CHANNELS = [ChannelSpec("mag", dtype_code=5), ChannelSpec("Easting", dtype_code=5)]
@@ -178,6 +178,7 @@ def _open(path):
     g = GDB(path)
     _ = g.channels
     _ = g.lines
+    _ = g._ensure_blob_index()
     return g
 
 
@@ -318,6 +319,109 @@ def test_extension_objects(tmp_path):
     )
     (msg,) = _notices(lambda: _open(path))
     assert "(non-empty extension-object list)" in msg and "payload length 120" in msg
+
+
+# -- Blob headers (docs/spec.md section 6.3) ------------------------------------
+
+
+def _first_plain_blob(path):
+    return next(
+        b for b in iter_blobs(path) if b.reserved_200 == 200 and b.row_count > 0
+    )
+
+
+def _patch_plain_blob(tmp_path, fmt, offset, *values, **extra):
+    """A file whose first non-empty plain data blob has `values` packed (`fmt`)
+    at `offset` into its header. Returns the path."""
+    path = _write(tmp_path)
+    blob = _first_plain_blob(path)
+    data = bytearray(Path(path).read_bytes())
+    struct.pack_into(fmt, data, blob.offset + offset, *values)
+    for extra_offset, (extra_fmt, extra_value) in extra.items():
+        struct.pack_into(
+            extra_fmt, data, blob.offset + int(extra_offset[1:]), extra_value
+        )
+    Path(path).write_bytes(data)
+    return path
+
+
+def _header(**fields):
+    """A `BlobHeader` for `_find_blobs`, with plain-blob defaults."""
+    values = {
+        "offset": 0,
+        "n_pages": 1,
+        "n_pages_dup": 1,
+        "blob_index": 7,
+        "timestamp": 0,
+        "reserved_200": 200,
+        "row_count": 3,
+        "gs_type_code": 5,
+        "fid_start": 0.0,
+        "fid_increment": 1.0,
+    }
+    values.update(fields)
+    return BlobHeader(**values)
+
+
+def test_blob_class(tmp_path):
+    path = _patch_plain_blob(tmp_path, "<i", 20, 201)
+    (msg,) = _notices(lambda: _open(path))
+    assert "(blob class)" in msg and "class 201" in msg
+
+
+def test_plain_blob_fiducial_increment(tmp_path):
+    path = _patch_plain_blob(tmp_path, "<d", 32, 0.5)
+    (msg,) = _notices(lambda: _open(path))
+    assert "(plain blob fiducial pair)" in msg
+    assert "start 0.0, increment 0.5" in msg and "always a whole-number start" in msg
+
+
+def test_plain_blob_fractional_fiducial_start(tmp_path):
+    path = _patch_plain_blob(tmp_path, "<d", 24, 70929.2)
+    (msg,) = _notices(lambda: _open(path))
+    assert "(plain blob fiducial pair)" in msg and "start 70929.2, increment 1.0" in msg
+
+
+def test_plain_blob_fiducial_pair_that_does_not_decode(tmp_path):
+    path = _patch_plain_blob(tmp_path, "<d", 32, 0.0)
+    (msg,) = _notices(lambda: _open(path))
+    assert "(plain blob fiducial pair)" in msg and "pair doesn't decode" in msg
+
+
+def test_compressed_blob_fiducial_pair_that_does_not_decode(tmp_path):
+    path = _write(tmp_path)
+    blob = _header(reserved_200=202, fid_start=None, fid_increment=None)
+    (finding,) = unseen._find_blobs(path, [blob])
+    assert finding.feature == "compressed blob fiducial pair"
+    assert "blob 7: pair doesn't decode" in finding.evidence
+
+
+@pytest.mark.parametrize("increment", [1.0, 0.125, 0.1])
+def test_compressed_blob_increments_are_not_a_baseline(tmp_path, increment):
+    path = _write(tmp_path)
+    blob = _header(reserved_200=202, fid_start=70929.2, fid_increment=increment)
+    assert unseen._find_blobs(path, [blob]) == []
+
+
+def test_empty_plain_blob_and_older_header_tails_are_not_checked(tmp_path):
+    path = _write(tmp_path)
+    empty = _header(row_count=0, fid_start=None, fid_increment=None)
+    older = _header(gs_type_code=4670802, fid_start=None, fid_increment=None)
+    assert unseen._find_blobs(path, [empty, older]) == []
+
+
+def test_blob_notice_is_off_with_the_environment_variable(tmp_path, monkeypatch):
+    path = _patch_plain_blob(tmp_path, "<d", 32, 0.5)
+    monkeypatch.setenv("PYGDB_UNSEEN_FEATURE_NOTICES", "0")
+    assert _notices(lambda: _open(path)) == []
+
+
+def test_report_blob_header_has_no_write_time(tmp_path):
+    path = _patch_plain_blob(tmp_path, "<d", 32, 0.5, o16=("<i", 0x12345678))
+    text = _report(path)
+    assert "[plain blob fiducial pair]" in text and "write time zeroed" in text
+    assert "78 56 34 12" not in text
+    assert "cc cc 00 ff" in text  # the blob magic, so the dump really is the header
 
 
 def test_notice_names_how_to_report(tmp_path):
