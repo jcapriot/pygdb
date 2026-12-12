@@ -22,7 +22,7 @@ nav = [
 # ----------------------------------------------------------------------------
 # mkdocstrings-python renders the "API reference" page's `::: pygdb...`
 # directives from this package's own numpydoc-style docstrings (see
-# CLAUDE.md's "Docstrings" section) -- `docstring_style = "numpy"` is
+# AGENTS.md's "Docstrings" section) -- `docstring_style = "numpy"` is
 # what tells it to parse Parameters/Returns/Warns/Notes/etc. sections
 # instead of its Google-style default.
 [project.plugins.mkdocstrings.handlers.python]

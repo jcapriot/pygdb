@@ -1,7 +1,7 @@
 # API reference
 
 Generated from this package's own docstrings (numpydoc style -- see
-this repository's `CLAUDE.md` for the convention). This page covers
+this repository's `AGENTS.md` for the convention). This page covers
 `pygdb`'s public surface -- everything listed in `pygdb.__all__` --
 grouped the way [the quick start](index.md#quick-start) introduces
 them.

@@ -45,7 +45,7 @@ pyo3 = { version = "0.29", features = [
 # as simple as the default backend.
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 
-# The no-`unsafe` rule in CLAUDE.md, enforced by the compiler (`forbid` can't
+# The no-`unsafe` rule in AGENTS.md, enforced by the compiler (`forbid` can't
 # be overridden by an inner `#[allow]`). Clippy's default group is a warning
 # here and an error in CI and the pre-commit hook (`-D warnings`).
 [lints.rust]
