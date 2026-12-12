@@ -4462,7 +4462,17 @@ fact, so the format-side result is only the corpus tally in notes.md section
    `+24` and still returns the data. The decoded values of all 58,688 blobs
    in the compressing corpus files hash identically before and after, with
    zero warnings either way.
-4. **Regression tests.** The crafted blob is now a test (it failed on the old
+4. **Followed the class through.** Asked whether the reader should use the
+   class and the codec values to decide, the answer was yes for class 202
+   too: a class-202 blob with no chunk magic now warns and
+   returns no values (it used to fall through to a plain decode of compressed
+   bytes), and a chunk subtype that disagrees with the file's `comp_level` warns
+   and decodes by the subtype. Class 0 or any other class keeps the probe. The
+   codec lives in the chunk subtype (`+64`), equal to `comp_level` on 16,610
+   Speed and 11,322 Size blobs, and no other header word separates the codecs.
+   The corpus output is again identical, with zero warnings.
+5. **Regression tests.** The crafted blob is now a test (it failed on the old
    code), the size mismatch has one, and
    `test_blob_class_matches_chunk_magic_and_zlib_size_matches_header` holds the
-   two corpus facts so a file that breaks them fails loudly.
+   corpus facts (class and magic, subtype and `comp_level`, zlib size) so a file
+   that breaks them fails loudly.

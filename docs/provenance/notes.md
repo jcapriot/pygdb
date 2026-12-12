@@ -1736,8 +1736,12 @@ the field means.
   27,932 blobs, and class 200 with no magic on 30,756 of 30,756. No blob has
   one without the other. A `DB_COMP_SIZE` blob's `+24` equals its zlib
   stream's decompressed size on every Size blob (more than 3,000 of them).
-  These are the baselines behind the reader's class-200 guard and the zlib
-  size check (Session 21).
+  The chunk subtype at `+64` (1 for `DB_COMP_SPEED`, 2 for `DB_COMP_SIZE`)
+  equals the file's `comp_level` on all 27,932 compressed blobs, 16,610
+  with level 1 and 11,322 with level 2, and none of the other header words
+  (`+24`, `+28`, `+44`, `+48`, `+52`) separates the two codecs. These are
+  the baselines behind the reader's class guards, the zlib size check and the
+  codec cross-check (Session 21).
 - **Plain pair low words.** Of the 112,185 plain blobs, 112,075 have `+24`
   and `+32` low words 0 and `+36` = `0x3ff00000`, which is float64 1.0. The
   other 110 are the empty blobs of `Brunt_mag_2017.gdb` (section 6.6h),

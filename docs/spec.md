@@ -960,8 +960,12 @@ magic at `+56` (§7.4) agree on every blob of every compressing file: class
 202 with the magic on 27,932 of 27,932, class 200 without it on 30,756 of
 30,756, and no other combination (provenance notes §6.2f). The reader takes
 class 200 as plain without probing for the magic, so data that merely
-starts with the magic is not mistaken for a compressed blob, and probes for
-the magic otherwise. A `DB_COMP_SIZE` blob's zlib stream is also checked
+starts with the magic is not mistaken for a compressed blob. A blob of
+class 202 must carry the magic, or the reader warns and returns no values
+rather than reading compressed bytes as plain data. Any other class keeps
+the probe. The chunk subtype (1 `DB_COMP_SPEED`, 2 `DB_COMP_SIZE`, at `+64`)
+is what picks the codec, and it equals the file's `comp_level` on all
+27,932 compressed blobs; the reader warns if they ever differ. A `DB_COMP_SIZE` blob's zlib stream is also checked
 against the `+24` total (§7.4), which it equals on every Size blob seen.
 
 ---

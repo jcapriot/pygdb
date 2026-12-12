@@ -14,7 +14,10 @@ from there.
 
 - A blob whose header says it is plain (class 200) is no longer taken for a
   compressed one because its data happens to start with the chunk magic. The
-  reader trusts the header's class and only probes for the magic otherwise.
+  A blob whose header says compressed (class 202) must carry the magic, or
+  the reader warns and returns no values instead of reading compressed bytes
+  as plain data, and a chunk subtype that disagrees with the file's
+  `comp_level` warns. Any other class keeps the magic probe.
   A `DB_COMP_SIZE` blob whose zlib stream decompresses to a different size
   than its header's `+24` total now warns (the data is still returned). Both
   hold on every blob in the corpus, so real files decode exactly as before.

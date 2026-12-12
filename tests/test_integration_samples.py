@@ -362,9 +362,10 @@ def test_blob_class_matches_chunk_magic_and_zlib_size_matches_header(
     The two facts `read_blob_values` leans on in a compressing file
     (docs/spec.md sections 6.3 and 7.4): a blob's class is 202 exactly when
     the chunk magic sits at `+56` (so the reader can trust class 200 as
-    plain), and a `DB_COMP_SIZE` blob's `+24` total equals the size its zlib
-    stream decompresses to. A new sample that breaks either has found
-    something new: log it in docs/provenance rather than loosening this.
+    plain), a compressed blob's chunk subtype equals its file's
+    `comp_level`, and a `DB_COMP_SIZE` blob's `+24` total equals the size its
+    zlib stream decompresses to. A new sample that breaks any of them has
+    found something new: log it in docs/provenance rather than loosening this.
     """
     from pygdb.lzrw1 import CHUNK_MAGIC, DB_COMP_SIZE
 
@@ -392,6 +393,12 @@ def test_blob_class_matches_chunk_magic_and_zlib_size_matches_header(
                         f"{blob.reserved_200}, magic present: {has_magic}"
                     )
                     continue
+                if has_magic and struct.unpack_from("<i", head, 8)[0] != db.comp_level:
+                    failures.append(
+                        f"{_basename(path)}: blob {blob.blob_index} has chunk subtype "
+                        f"{struct.unpack_from('<i', head, 8)[0]}, file comp_level "
+                        f"{db.comp_level}"
+                    )
                 if has_magic and struct.unpack_from("<i", head, 8)[0] == DB_COMP_SIZE:
                     f.seek(blob.offset + 24)
                     total = struct.unpack("<i", f.read(4))[0]

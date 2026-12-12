@@ -766,6 +766,61 @@ def test_zlib_blob_whose_size_disagrees_with_its_header_warns_but_returns_data(
     npt.assert_array_equal(values, [101.0, 102.0, 103.0])
 
 
+def test_class_202_blob_without_the_chunk_magic_warns_and_returns_nothing(tmp_path):
+    """A blob whose header says compressed but whose bytes carry no chunk
+    magic is not plain data: reading it as plain would return garbage."""
+    from pygdb.gdb_reader import ChannelRecord
+
+    plain_bytes = helpers.pack_plain_blob(
+        0, [1.0, 2.0, 3.0], dtype_code=5, page_size=64
+    )
+    path = _write(tmp_path, "no_magic.gdb", plain_bytes)
+    channel = ChannelRecord(
+        index=0, offset=0, name="x", dtype_code=5, format_code=0, raw=b""
+    )
+
+    with pytest.warns(
+        GDBParseWarning, match=r"says compressed .* chunk magic is missing"
+    ):
+        values = read_blob_values(
+            path, _size_blob_header(202, 3), channel, comp_level=2, page_size=64
+        )
+    assert len(values) == 0
+
+
+def test_class_202_blob_with_the_chunk_magic_decodes_quietly(tmp_path):
+    from pygdb.gdb_reader import ChannelRecord
+
+    blob_bytes = helpers.pack_size_compressed_blob(0, [1.5, 2.5, 3.5], 5, page_size=128)
+    path = _write(tmp_path, "size202.gdb", blob_bytes)
+    channel = ChannelRecord(
+        index=0, offset=0, name="x", dtype_code=5, format_code=0, raw=b""
+    )
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        values = read_blob_values(
+            path, _size_blob_header(202, 3), channel, comp_level=2, page_size=128
+        )
+    npt.assert_array_equal(values, [1.5, 2.5, 3.5])
+
+
+def test_chunk_subtype_disagreeing_with_comp_level_warns_but_decodes(tmp_path):
+    from pygdb.gdb_reader import ChannelRecord
+
+    blob_bytes = helpers.pack_size_compressed_blob(0, [1.5, 2.5, 3.5], 5, page_size=128)
+    path = _write(tmp_path, "size_vs_level.gdb", blob_bytes)
+    channel = ChannelRecord(
+        index=0, offset=0, name="x", dtype_code=5, format_code=0, raw=b""
+    )
+
+    with pytest.warns(GDBParseWarning, match=r"chunk subtype \(2\) disagrees"):
+        values = read_blob_values(
+            path, _size_blob_header(202, 3), channel, comp_level=1, page_size=128
+        )
+    npt.assert_array_equal(values, [1.5, 2.5, 3.5])
+
+
 def test_read_blob_values_administrative_blob_negative_row_count_warns(tmp_path):
     from pygdb.gdb_reader import ChannelRecord
 
