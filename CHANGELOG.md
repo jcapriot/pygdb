@@ -8,19 +8,20 @@ minor releases may change behavior, patch releases fix bugs).
 The version number lives in `rust/Cargo.toml`; `pyproject.toml` reads it
 from there.
 
-## [Unreleased]
+## [0.5.0] - 2026-12-12
 
 ### Fixed
 
 - A blob whose header says it is plain (class 200) is no longer taken for a
-  compressed one because its data happens to start with the chunk magic. The
-  A blob whose header says compressed (class 202) must carry the magic, or
-  the reader warns and returns no values instead of reading compressed bytes
-  as plain data, and a chunk subtype that disagrees with the file's
-  `comp_level` warns. Any other class keeps the magic probe.
-  A `DB_COMP_SIZE` blob whose zlib stream decompresses to a different size
-  than its header's `+24` total now warns (the data is still returned). Both
-  hold on every blob in the corpus, so real files decode exactly as before.
+  compressed one because its data happens to start with the chunk magic: the
+  reader trusts the header's class. A blob whose header says compressed
+  (class 202) must carry the magic, or the reader warns and returns no values
+  instead of reading compressed bytes as plain data, and a chunk subtype that
+  disagrees with the file's `comp_level` warns. Any other class keeps the
+  magic probe. A `DB_COMP_SIZE` blob whose zlib stream decompresses to a
+  different size than its header's `+24` total now warns (the data is still
+  returned). All of this holds on every blob in the corpus, so real files
+  decode exactly as before.
 - A compressed file whose fiducial increment is not a whole binary
   fraction (0.1 s, as in 10 Hz data with time fiducials) now lists its
   channels. `channels_on_line` and `iter_line` returned nothing for every
@@ -284,6 +285,7 @@ from there.
   released during native decoding where that is safe.
 - The package version is now read from `rust/Cargo.toml`.
 
+[0.5.0]: https://github.com/jcapriot/pygdb/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/jcapriot/pygdb/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/jcapriot/pygdb/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/jcapriot/pygdb/compare/v0.2.0...v0.2.1
