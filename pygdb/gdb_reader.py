@@ -2257,9 +2257,18 @@ def read_blob_values(
     `comp_level != 0`, this function checks for the 16-byte chunk
     magic at the 56-byte-header position first and only falls back to
     the genuinely-compressed path if it's actually there -- otherwise
-    it decodes the blob exactly like a DB_COMP_NONE one.
+    it decodes the blob exactly like a DB_COMP_NONE one. A blob whose
+    own header says it is plain (class 200 at `+20`, docs/spec.md section
+    6.3) is never probed at all: the header decides, so data that merely
+    starts with the chunk magic isn't taken for a compressed blob. One that
+    says compressed (class 202) must carry the magic, or this warns and
+    returns no values rather than reading compressed bytes as plain data.
+    Any other class (such as 0) keeps the probe. On the corpus the class
+    and the magic agree on every blob of every compressing file, and the
+    chunk subtype agrees with the file's `comp_level` on every compressed
+    blob.
     """
-    if comp_level == 0:
+    if comp_level == 0 or blob.reserved_200 == _BLOB_CLASS_PLAIN:
         if blob.row_count < 0:
             _warn(
                 f"blob_index={blob.blob_index}: negative row_count "
@@ -2294,6 +2303,18 @@ def read_blob_values(
         )
         return np.array([])
     if chunk_magic_probe != _lzrw1.CHUNK_MAGIC:
+        if blob.reserved_200 == _BLOB_CLASS_COMPRESSED:
+            # The header says compressed, so the bytes are not plain data:
+            # decoding them as plain would return garbage with no warning.
+            # Class and chunk magic agree on every blob of every compressing
+            # file in the corpus (docs/provenance/notes.md section 6.2f).
+            _warn(
+                f"blob_index={blob.blob_index}: the blob header says compressed "
+                f"(class {_BLOB_CLASS_COMPRESSED}) but the chunk magic is missing "
+                f"-- the blob may be corrupt; returning no values. If this is a "
+                f"real file, please report it at https://github.com/jcapriot/pygdb/issues"
+            )
+            return np.array([])
         # Variant 3: no chunk wrapper at all -- a "bare" blob, byte-for-byte
         # identical in layout to a DB_COMP_NONE one, just living inside an
         # otherwise-compressed file. Use the plain 48-byte-header fields,
@@ -2361,6 +2382,16 @@ def read_blob_values(
         )
         return np.array([])
     subtype = struct.unpack_from("<i", raw_span, 8)[0]
+    if subtype in (_lzrw1.DB_COMP_SPEED, _lzrw1.DB_COMP_SIZE) and subtype != comp_level:
+        # The chunk's own subtype is what decodes it (the file's comp_level
+        # agrees with it on every compressed blob in the corpus); say so if
+        # they ever differ.
+        _warn(
+            f"blob_index={blob.blob_index}: the chunk subtype ({subtype}) "
+            f"disagrees with the file's comp_level ({comp_level}); decoding by "
+            f"the chunk subtype. If this is a real file, please report it at "
+            f"https://github.com/jcapriot/pygdb/issues"
+        )
     if subtype == _lzrw1.DB_COMP_SIZE:
         decompressed = None
         # `pygdb._native.zlib_decompress` (flate2 on the `zlib-rs`
@@ -2394,6 +2425,22 @@ def read_blob_values(
                     f"-- likely truncated or corrupt compressed data; returning no values"
                 )
                 return np.array([])
+        # The blob header's `+24` is the total decompressed size
+        # (docs/spec.md section 7.4), exactly on every real Size blob. A
+        # mismatch means this isn't the blob it claims to be: say so, but
+        # still hand back what decoded.
+        with _file_handle(path, file) as f:
+            f.seek(blob.offset + 24)
+            total_field = f.read(4)
+        if len(total_field) == 4:
+            expected_size = struct.unpack("<i", total_field)[0]
+            if len(decompressed) != expected_size:
+                _warn(
+                    f"blob_index={blob.blob_index}: zlib stream decompressed to "
+                    f"{len(decompressed)} byte(s) but the blob header (+24) says "
+                    f"{expected_size} -- the blob may be corrupt or mislabeled; "
+                    f"returning what decoded"
+                )
     elif subtype == _lzrw1.DB_COMP_SPEED:
         # A blob is a chain of chunks of at most 16368 decompressed bytes
         # each (docs/spec.md section 7.3); the blob header's `+24` field
