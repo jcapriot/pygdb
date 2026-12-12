@@ -4398,3 +4398,40 @@ section 6.2f.
    (`test_no_unseen_feature_notice_on_any_real_file` now builds the blob
    index too), and the notice and the report were read end to end on a
    corpus file with one plain blob's increment patched to 0.5.
+
+## Session 20 -- is there a size threshold for compressing a blob? (2026-12-12)
+
+Prompted by the question of whether the plain blobs in files that declare
+compression follow a pattern, such as a threshold tied to the page size.
+Read-only tallies over `GDB._ensure_blob_index()` and the blob headers.
+Recorded in notes.md section 6.5g and spec section 7.6.
+
+1. **Which files mix the two.** Of the corpus files declaring compression,
+   18 hold compressed blobs (27,932 in all) and 8 of those also hold plain
+   data blobs: `AG106386_Northern Georgetown_Conductivity`, `DB_EM_293`,
+   `DB_Mag_293`, `Area_I1_airborne_MAG_2020`, `Kalay_nk`, `Kalay_pk`,
+   `oruzgan`, `zark_shapes`. Another 14 declare compression and hold only
+   plain blobs: the four large files of section 6.5f, and ten whose every
+   blob is under one page.
+2. **Compared raw data size by class** (row count x element width for plain,
+   `+24` for compressed). Plain blobs never exceed one page with their
+   48-byte header (largest 972 of 1,024); compressed blobs never fit in one
+   page (smallest 1,032 at 1,024, 32,788 at 32,768). It holds for both
+   levels and both page sizes.
+3. **Tested whether compression is conditional on saving space.** It isn't:
+   32 of the 50 compressed blobs in `oruzgan` and `zark_shapes` take the
+   same number of pages as raw, or one more.
+4. **Bracketed the cutoff** (page - 52 .. page + 7 bytes at 1,024-byte
+   pages, page - 1,104 .. page + 19 at 32,768; a fixed offset must satisfy
+   both, so -52 to +7) without pinning it, since no blob falls between
+   `page_size - 48` and `page_size`.
+5. **Revisited section 6.5f.** Ten files that declare compression have only
+   blobs under one page, so they give no evidence either way. The four
+   files 6.5f was about (`DB_Mag_1027`, `DB_Rad_1027`, `DB_Mag_1141`,
+   `DB_Rad_1141`) have thousands of multi-page plain blobs and remain
+   unexplained.
+6. **Noticed, not explained:** a few small plain blobs occupy 3 or 8 pages
+   for 200-540 bytes of data.
+7. **Regression test.** `test_blobs_over_one_page_are_compressed_in_a_file_that_compresses`
+   asserts items 2's two bounds on every corpus file, so a new file that
+   breaks the pattern fails loudly.

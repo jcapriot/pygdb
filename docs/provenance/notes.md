@@ -2533,6 +2533,77 @@ itself.
 
 ---
 
+### 6.5g Within a compressing file, a blob that fits in one page is stored plain -- [CONFIRMED] on the corpus, exact cutoff [UNKNOWN]; four files still unexplained
+
+*(Session 20. Prompted by the question of whether the uncompressed blobs in
+files that declare compression show a pattern, or a threshold related to
+the page size. Section 6.5f ruled out *file* size; this looks at *blob*
+size inside a file.)* Every `.gdb` under `samples/` that declares
+`comp_level` 1 or 2: 18 files hold compressed (class 202) blobs, 27,932 of
+them, and 8 of those also hold plain data blobs.
+
+**The pattern.** Raw data size is `row_count` x element width for a plain
+blob (negative type codes are string widths) and the decompressed size at
+`+24` (section 6.6e) for a compressed one.
+
+| File (page size, level) | Plain: largest raw | Compressed: smallest raw |
+|---|---|---|
+| `oruzgan` (1,024, 2) | 972 | 1,220 |
+| `zark_shapes` (1,024, 1) | 840 | 1,032 |
+| `Kalay_pk` / `Kalay_nk` (1,024, 2) | 824 / 936 | 1,120 / 1,240 |
+| `Area_I1_airborne_MAG_2020` (1,024, 2) | 916 | 1,156 |
+| `DB_EM_293` / `DB_Mag_293` (1,024, 1) | 640 | 8,880 |
+| `AG106386_Northern Georgetown_Conductivity` (32,768, 2) | 31,664 | 32,788 |
+
+- In all 18 files that contain compressed blobs, no compressed blob's data
+  fits in one page: the smallest is 1,032 bytes at the 1,024-byte page size.
+- In the 8 mixed files (1,258 non-empty plain data blobs), no plain blob's
+  data plus its 48-byte header exceeds one page. The largest, 972 bytes,
+  totals 1,020 of 1,024.
+- It holds for both `DB_COMP_SPEED` and `DB_COMP_SIZE` and at both page
+  sizes seen, so it is not a property of one codec.
+
+**It is a size rule, not a space-saving one.** Comparing a compressed
+blob's on-disk page count with what its raw data would take: in `oruzgan`
+17 of 36 and in `zark_shapes` 12 of 14 compressed blobs save no page at
+all, and 1 and 2 of them respectively take one page *more* than raw. If
+the writer compressed only when it helped, those would be stored plain.
+
+**The cutoff is bracketed, not pinned.** In bytes of data, relative to the
+page size:
+
+| Page size | Largest plain | Smallest compressed | Cutoff lies in |
+|---|---|---|---|
+| 1,024 | 972 (page - 52) | 1,032 (page + 8) | page - 52 .. page + 7 |
+| 32,768 | 31,664 (page - 1,104) | 32,788 (page + 20) | page - 1,104 .. page + 19 |
+
+For a rule of the form "page size plus a fixed offset" both files must
+agree, which leaves an offset of -52 to +7 bytes (the 1,024-byte file gives
+the tight bounds). For a fraction of the page it leaves 96.6% to 100.06%.
+`page_size - 48` (the last size that fits one page with its 48-byte
+header) and `page_size` are both inside, 4 bytes from the lower bound for
+the first, and so is everything in between or just above. No blob in the
+corpus tells them apart.
+
+**What this explains in section 6.5f.** Ten of the files that declare
+compression with no compressed data (`1210_Sep_18..21_2024_SMW`,
+`1211_Sep_18..21_2024_MET`, `FALLON_GRAV_BASE`, `Darainoor_Nx`) never have a
+blob larger than one page (largest raw 720 bytes), so they give no evidence
+that compression was disengaged. **What it doesn't:** `DB_Mag_1027`
+(807MB), `DB_Rad_1027` (108MB), `DB_Mag_1141` (40MB) and `DB_Rad_1141`
+(9.7MB) are the files 6.5f was about. Their blobs are far larger than a
+page (10,208 of 10,208, 12,086 of 12,122, 2,610 of 2,610 and 2,244 of 4,205
+plain blobs over one page, up to 130,512 bytes) and all stored plain, so
+whatever turns compression off for a whole file is still [UNKNOWN].
+
+**A separate oddity, not explained.** A few small plain blobs span several
+pages for little data: 536 bytes in 8 pages (`Area_I1_airborne_MAG_2020`,
+4 blobs), 204-408 bytes in 3 pages (`zark_shapes`, 4 blobs), and similar in
+`1210_Sep_19_2024_SMW` and `Darainoor_Nx`. They may be space left from a
+larger earlier write, but nothing here shows it.
+
+---
+
 ### 6.6 The blob index: how (line, channel) maps to file offset — [CONFIRMED], the project's single biggest open item, resolved
 
 *(Session 3, 2026-09-09. Context on how this session started: a prior

@@ -49,6 +49,9 @@ from there.
 
 ### Documentation
 
+- `docs/spec.md` section 7.6: a blob that fits in one page is stored plain in
+  a compressing file, and which files that explains. Bracketed, not pinned:
+  the cutoff is between `page_size - 52` and `page_size + 7` bytes of data.
 - `docs/spec.md` sections 6.3, 6.4 and 7.4: both blob header layouts end
   in fiducial start, fiducial increment, row count and type code (plain at
   `+24`, compressed at `+32`). The plain header's `+24..31` ("[UNKNOWN]")
