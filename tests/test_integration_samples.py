@@ -304,6 +304,57 @@ def test_projection_parameters_polar_stereographic_and_second_lambert(samples_di
     assert lcc.method_parameters["latitude_of_false_origin"] == -80.0
 
 
+def test_blobs_over_one_page_are_compressed_in_a_file_that_compresses(
+    all_gdb_sample_paths,
+):
+    """
+    docs/spec.md section 7.6: in a file that holds compressed blobs, no
+    compressed blob's data fits in one page, and (where plain data blobs
+    sit beside them) no plain blob's data plus its 48-byte header exceeds
+    one page. A new sample that breaks either has found something new:
+    log it in docs/provenance rather than loosening this.
+    """
+    from pygdb.gdb_reader import GS_TYPE_NUMPY_DTYPE
+
+    def width(code):
+        if code < 0:
+            return -code
+        dtype = GS_TYPE_NUMPY_DTYPE.get(code)
+        return None if dtype is None else np.dtype(dtype).itemsize
+
+    failures = []
+    mixed_files = 0
+    for path in all_gdb_sample_paths:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            db = GDB(path)
+            blobs = list(db._ensure_blob_index().values())
+        page_size = db.page_size
+        compressed = [b for b in blobs if b.reserved_200 == 202]
+        if not compressed:
+            continue
+        with open(path, "rb") as f:
+            raw = f.read()
+        for blob in compressed:
+            size = struct.unpack_from("<i", raw, blob.offset + 24)[0]
+            if size <= page_size - 48:
+                failures.append(
+                    f"{_basename(path)}: compressed blob {blob.blob_index} "
+                    f"has only {size} bytes of data (page {page_size})"
+                )
+        plain = [b for b in blobs if b.reserved_200 == 200 and b.row_count > 0]
+        mixed_files += bool(plain)
+        for blob in plain:
+            w = width(blob.gs_type_code)
+            if w is not None and blob.row_count * w + 48 > page_size:
+                failures.append(
+                    f"{_basename(path)}: plain blob {blob.blob_index} has "
+                    f"{blob.row_count * w} bytes of data (page {page_size})"
+                )
+    assert not failures, "\n".join(failures[:20])
+    assert mixed_files >= 8
+
+
 def test_no_unseen_feature_notice_on_any_real_file(all_gdb_sample_paths):
     """
     Every baseline `pygdb.unseen` checks against was measured on this

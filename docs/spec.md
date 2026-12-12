@@ -923,6 +923,38 @@ an 80×+ size range (9.6MB to 807MB) and 2 unrelated deliveries,
 *configured* with, not a guarantee that any particular byte was
 actually compressed with it.
 
+**A blob that fits in one page is stored plain -- [CONFIRMED] on the
+corpus; the exact byte boundary is [UNKNOWN].** In every file that
+contains compressed blobs (18 files, 27,932 blobs), no compressed blob's
+data fits in a page: the smallest decompressed size (§7.4 `+24`) is 1,032
+bytes at the 1,024-byte page size, and 32,788 at 32,768. In the 8 files
+that mix compressed and plain data blobs (1,258 non-empty plain blobs),
+every plain blob's data plus its 48-byte header fits in one page (the
+largest, 972 bytes, totals 1,020 of 1,024). The same holds for
+`DB_COMP_SPEED` and `DB_COMP_SIZE` and at both page sizes. It is a size
+rule, not a space-saving one: 32 of the 50 compressed blobs in `oruzgan`
+and `zark_shapes` take the same number of pages as their raw data would
+or one more. The cutoff on a blob's data size is bracketed, not pinned:
+
+| Page size | Largest plain | Smallest compressed | Cutoff lies in |
+|---|---|---|---|
+| 1,024 | 972 (page - 52) | 1,032 (page + 8) | page - 52 .. page + 7 |
+| 32,768 | 31,664 (page - 1,104) | 32,788 (page + 20) | page - 1,104 .. page + 19 |
+
+If the rule is the page size plus a fixed offset, both files must agree, so
+the offset is between -52 and +7 bytes. If it is a fraction of the page, it
+is between 96.6% and 100.06%. Two natural rules fall inside, `page_size - 48`
+(the last size that fits one page with its 48-byte header) and `page_size`
+itself, but so does anything in between or just above, and no blob in the
+corpus tells them apart. (Provenance notes §6.5g.)
+
+This also accounts for 10 of the files that "declare compression but
+contain none": `1210_*`, `1211_*`, `FALLON_GRAV_BASE` and `Darainoor_Nx`
+never have a blob larger than a page, so they give no evidence that
+compression was off. The four files above (`DB_Mag_1027`, `DB_Rad_1027`,
+`DB_Mag_1141`, `DB_Rad_1141`) are the ones this does not explain: they
+hold thousands of multi-page blobs, all stored plain.
+
 ---
 
 ## 8. Coordinate-system (IPJ) metadata
@@ -1525,9 +1557,11 @@ a user can report it (`pygdb.unseen`):
   §2.1.)
 - Why the directory's `0x4` bit alternates between rewrites (§2.2) -- the
   pattern is decoded, the purpose is not.
-- The exact reason some whole files/blobs never engage their declared
-  compression mode (§7.6) — size is ruled out; delivery/tool-version
-  provenance is an untested candidate.
+- The exact reason four whole files (§7.6) never engage their declared
+  compression mode, although their blobs are far larger than a page.
+  (Within a file, blobs that fit in one page are stored plain; file
+  size is ruled out; delivery/tool-version provenance is an untested
+  candidate.) Also the exact byte cutoff of that one-page rule.
 - Why a whole channel's blobs were freed (§2.2) — the free list and
   header word 116 account for every unlisted blob, but not for the
   action that freed them.
