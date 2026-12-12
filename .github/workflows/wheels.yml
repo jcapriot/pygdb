@@ -14,7 +14,7 @@ name: Build wheels
 # GitHub actually hosts, so nothing here is cross-compiled or QEMU-
 # emulated: arm64 macOS (macos-latest) and x86_64 macOS (macos-15-intel)
 # each build their own native arch; aarch64 Linux (ubuntu-24.04-arm, a
-# real aarch64 host) and x86_64/i686 Linux (ubuntu-latest) likewise;
+# real aarch64 host) and x86_64 Linux (ubuntu-latest) likewise;
 # ARM64 Windows (windows-11-arm) builds natively instead of being cross-
 # compiled from windows-latest. ppc64le/s390x/armv7l are deliberately
 # not built at all -- rustup's own bootstrap script failed outright under
@@ -53,7 +53,7 @@ jobs:
       matrix:
         include:
           - os: ubuntu-latest
-            archs: "x86_64 i686"
+            archs: "x86_64"
           - os: ubuntu-24.04-arm
             archs: "aarch64"
           - os: windows-latest

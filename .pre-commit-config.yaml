@@ -1,0 +1,12 @@
+# Checks only, nothing that rewrites files: the docs, the spec and the
+# provenance notes have deliberate trailing spaces and mixed line endings,
+# so whitespace fixers would churn them. pre-commit.ci runs this on PRs.
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-yaml
+      - id: check-toml
+      - id: check-merge-conflict
+      - id: check-case-conflict
+      - id: check-added-large-files
