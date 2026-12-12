@@ -8,6 +8,8 @@ test_integration_samples.py for tests against the real local corpus.
 from __future__ import annotations
 
 import struct
+import warnings
+import zlib
 from pathlib import Path
 
 import helpers
@@ -502,7 +504,7 @@ def _write(tmp_path, name, data: bytes) -> str:
 def test_read_blob_values_compressed_zlib(tmp_path):
     payload = struct.pack("<3d", 1.5, 2.5, 3.5)
     wrapper = helpers.pack_size_chunk_wrapper(payload)
-    prefix = b"\x00" * COMPRESSED_BLOB_HEADER_SIZE
+    prefix = helpers.pack_compressed_blob_header(len(payload))
     page_size = len(prefix) + len(wrapper)
     path = _write(tmp_path, "size.gdb", prefix + wrapper)
 
@@ -680,6 +682,88 @@ def test_read_blob_values_bare_blob_inside_compressed_file(tmp_path):
     # Same plain-read path as an ordinary DB_COMP_NONE blob (`_read_writable`
     # via `f.readinto`) -- writable with no extra copy.
     assert values.flags.writeable
+
+
+def _size_blob_header(reserved_200, row_count):
+    return BlobHeader(
+        offset=0,
+        n_pages=1,
+        n_pages_dup=1,
+        blob_index=0,
+        timestamp=0,
+        reserved_200=reserved_200,
+        row_count=row_count,
+        gs_type_code=5,
+    )
+
+
+def _crafted_plain_blob(page_size=256):
+    """A plain blob whose data happens to be laid out like a DB_COMP_SIZE blob:
+    the chunk magic where the reader probes (data byte 8, header +56), subtype
+    2, then a real zlib stream of [101, 102, 103]. Returns the file bytes, the
+    number of float64 values the plain header describes, and the data bytes."""
+    data = (
+        bytes(8)
+        + gdb_reader_module._lzrw1.CHUNK_MAGIC
+        + struct.pack("<i", 2)
+        + bytes(4)
+        + zlib.compress(struct.pack("<3d", 101.0, 102.0, 103.0))
+    )
+    data += bytes(-len(data) % 8)
+    n = len(data) // 8
+    blob = bytearray(
+        helpers.pack_plain_blob(0, [0.0] * n, dtype_code=5, page_size=page_size)
+    )
+    blob[48 : 48 + len(data)] = data
+    return bytes(blob), n, data
+
+
+def test_plain_class_blob_that_starts_with_the_chunk_magic_is_not_decompressed(
+    tmp_path,
+):
+    """
+    A blob whose own header says it is plain (class 200) is decoded as plain
+    data even in a compressing file, however its data starts. Without this the
+    probe alone took such a blob for a compressed one and quietly returned the
+    zlib stream's contents (here [101, 102, 103]) in place of its 6 values.
+    """
+    from pygdb.gdb_reader import ChannelRecord
+
+    blob_bytes, n, data = _crafted_plain_blob()
+    path = _write(tmp_path, "crafted.gdb", blob_bytes)
+    channel = ChannelRecord(
+        index=0, offset=0, name="x", dtype_code=5, format_code=0, raw=b""
+    )
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        values = read_blob_values(
+            path, _size_blob_header(200, n), channel, comp_level=2, page_size=256
+        )
+    npt.assert_array_equal(values, np.frombuffer(data, "<f8"))
+
+
+def test_zlib_blob_whose_size_disagrees_with_its_header_warns_but_returns_data(
+    tmp_path,
+):
+    """The same bytes under an unknown class still take the compressed path
+    (nothing that decoded before stops decoding), but the blob header's +24
+    total (0 here, where the zlib stream holds 24 bytes) is cross-checked."""
+    from pygdb.gdb_reader import ChannelRecord
+
+    blob_bytes, n, _data = _crafted_plain_blob()
+    path = _write(tmp_path, "mismatch.gdb", blob_bytes)
+    channel = ChannelRecord(
+        index=0, offset=0, name="x", dtype_code=5, format_code=0, raw=b""
+    )
+
+    with pytest.warns(
+        GDBParseWarning, match=r"decompressed to 24 byte\(s\) but .* says 0"
+    ):
+        values = read_blob_values(
+            path, _size_blob_header(0, n), channel, comp_level=2, page_size=256
+        )
+    npt.assert_array_equal(values, [101.0, 102.0, 103.0])
 
 
 def test_read_blob_values_administrative_blob_negative_row_count_warns(tmp_path):

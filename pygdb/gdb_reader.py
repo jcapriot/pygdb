@@ -2257,9 +2257,14 @@ def read_blob_values(
     `comp_level != 0`, this function checks for the 16-byte chunk
     magic at the 56-byte-header position first and only falls back to
     the genuinely-compressed path if it's actually there -- otherwise
-    it decodes the blob exactly like a DB_COMP_NONE one.
+    it decodes the blob exactly like a DB_COMP_NONE one. A blob whose
+    own header says it is plain (class 200 at `+20`, docs/spec.md section
+    6.3) is never probed at all: the header decides, so data that merely
+    starts with the chunk magic isn't taken for a compressed blob. On the
+    corpus the class and the magic agree on every blob of every
+    compressing file.
     """
-    if comp_level == 0:
+    if comp_level == 0 or blob.reserved_200 == _BLOB_CLASS_PLAIN:
         if blob.row_count < 0:
             _warn(
                 f"blob_index={blob.blob_index}: negative row_count "
@@ -2394,6 +2399,22 @@ def read_blob_values(
                     f"-- likely truncated or corrupt compressed data; returning no values"
                 )
                 return np.array([])
+        # The blob header's `+24` is the total decompressed size
+        # (docs/spec.md section 7.4), exactly on every real Size blob. A
+        # mismatch means this isn't the blob it claims to be: say so, but
+        # still hand back what decoded.
+        with _file_handle(path, file) as f:
+            f.seek(blob.offset + 24)
+            total_field = f.read(4)
+        if len(total_field) == 4:
+            expected_size = struct.unpack("<i", total_field)[0]
+            if len(decompressed) != expected_size:
+                _warn(
+                    f"blob_index={blob.blob_index}: zlib stream decompressed to "
+                    f"{len(decompressed)} byte(s) but the blob header (+24) says "
+                    f"{expected_size} -- the blob may be corrupt or mislabeled; "
+                    f"returning what decoded"
+                )
     elif subtype == _lzrw1.DB_COMP_SPEED:
         # A blob is a chain of chunks of at most 16368 decompressed bytes
         # each (docs/spec.md section 7.3); the blob header's `+24` field

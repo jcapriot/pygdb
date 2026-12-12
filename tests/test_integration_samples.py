@@ -355,6 +355,61 @@ def test_blobs_over_one_page_are_compressed_in_a_file_that_compresses(
     assert mixed_files >= 8
 
 
+def test_blob_class_matches_chunk_magic_and_zlib_size_matches_header(
+    all_gdb_sample_paths,
+):
+    """
+    The two facts `read_blob_values` leans on in a compressing file
+    (docs/spec.md sections 6.3 and 7.4): a blob's class is 202 exactly when
+    the chunk magic sits at `+56` (so the reader can trust class 200 as
+    plain), and a `DB_COMP_SIZE` blob's `+24` total equals the size its zlib
+    stream decompresses to. A new sample that breaks either has found
+    something new: log it in docs/provenance rather than loosening this.
+    """
+    from pygdb.lzrw1 import CHUNK_MAGIC, DB_COMP_SIZE
+
+    failures = []
+    checked = 0
+    size_blobs = 0
+    for path in all_gdb_sample_paths:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            db = GDB(path)
+            blobs = list(db._ensure_blob_index().values())
+        if not db.comp_level:
+            continue
+        with open(path, "rb") as f:
+            for blob in blobs:
+                if blob.reserved_200 not in (200, 202):
+                    continue
+                f.seek(blob.offset + COMPRESSED_BLOB_HEADER_SIZE)
+                head = f.read(16)
+                has_magic = head[:8] == CHUNK_MAGIC
+                checked += 1
+                if has_magic != (blob.reserved_200 == 202):
+                    failures.append(
+                        f"{_basename(path)}: blob {blob.blob_index} is class "
+                        f"{blob.reserved_200}, magic present: {has_magic}"
+                    )
+                    continue
+                if has_magic and struct.unpack_from("<i", head, 8)[0] == DB_COMP_SIZE:
+                    f.seek(blob.offset + 24)
+                    total = struct.unpack("<i", f.read(4))[0]
+                    f.seek(blob.offset + COMPRESSED_BLOB_HEADER_SIZE + 16)
+                    span = (
+                        blob.n_pages * db.page_size - COMPRESSED_BLOB_HEADER_SIZE - 16
+                    )
+                    size = len(zlib.decompressobj().decompress(f.read(span)))
+                    size_blobs += 1
+                    if size != total:
+                        failures.append(
+                            f"{_basename(path)}: Size blob {blob.blob_index} "
+                            f"decompresses to {size} bytes, header says {total}"
+                        )
+    assert not failures, "\n".join(failures[:20])
+    assert checked > 50_000 and size_blobs > 3_000
+
+
 def test_no_unseen_feature_notice_on_any_real_file(all_gdb_sample_paths):
     """
     Every baseline `pygdb.unseen` checks against was measured on this
