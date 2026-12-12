@@ -648,6 +648,113 @@ def test_read_blob_values_compressed_lzrw1_multi_chunk_regression(tmp_path):
     assert values.flags.writeable
 
 
+def _string_channel(tmp_path):
+    path = tmp_path / "strings.gdb"
+    path.write_bytes(build_gdb_bytes(SIMPLE_CHANNELS, SIMPLE_LINES))
+    channel = read_channels(str(path))[2]  # LineName, string_width=8
+    assert channel.is_string
+    return channel
+
+
+def _string_blob_header(row_count):
+    return BlobHeader(
+        offset=0,
+        n_pages=1,
+        n_pages_dup=1,
+        blob_index=0,
+        timestamp=0,
+        reserved_200=0,
+        row_count=row_count,
+        gs_type_code=-8,
+    )
+
+
+STRING_RECORDS = b"abc\x00\x00\x00\x00\x00" + b"exactly8"
+
+
+def test_read_blob_values_compressed_zlib_string_channel(tmp_path, backend):
+    """A string channel in a Size blob decodes through either backend (the
+    native one is asked for an immutable `bytes` here, not a `bytearray`)."""
+    channel = _string_channel(tmp_path)
+    payload = STRING_RECORDS
+    prefix = helpers.pack_compressed_blob_header(len(payload))
+    wrapper = helpers.pack_size_chunk_wrapper(payload)
+    path = _write(tmp_path, "str_size.gdb", prefix + wrapper)
+
+    values = read_blob_values(
+        path,
+        _string_blob_header(2),
+        channel,
+        comp_level=2,
+        page_size=len(prefix) + len(wrapper),
+    )
+    npt.assert_array_equal(values, ["abc", "exactly8"])
+
+
+def test_read_blob_values_compressed_lzrw1_string_channel(tmp_path, backend):
+    channel = _string_channel(tmp_path)
+    payload = STRING_RECORDS
+    wrapper = helpers.pack_speed_chunk_wrapper(
+        payload, len(payload), helpers.MARKER_STORED_RAW
+    )
+    prefix = helpers.pack_compressed_blob_header(len(payload))
+    path = _write(tmp_path, "str_speed.gdb", prefix + wrapper)
+
+    values = read_blob_values(
+        path,
+        _string_blob_header(2),
+        channel,
+        comp_level=1,
+        page_size=len(prefix) + len(wrapper),
+    )
+    npt.assert_array_equal(values, ["abc", "exactly8"])
+
+
+def test_read_blob_values_plain_string_channel_is_read_as_bytes(tmp_path, backend):
+    channel = _string_channel(tmp_path)
+    blob_bytes = helpers.pack_plain_blob(0, ["abc", "seven77"], -8, 8, page_size=128)
+    path = _write(tmp_path, "str_plain.gdb", blob_bytes)
+
+    values = read_blob_values(
+        path, _string_blob_header(2), channel, comp_level=0, page_size=128
+    )
+    npt.assert_array_equal(values, ["abc", "seven77"])
+    assert values.flags.writeable
+
+
+def test_decode_string_input_kinds_agree(tmp_path, backend):
+    """bytes (borrowed with no copy), bytearray and memoryview (copied first)
+    all decode to the same array."""
+    channel = _string_channel(tmp_path)
+    expected = ["abc", "exactly8"]
+    raws = [bytes(STRING_RECORDS), bytearray(STRING_RECORDS)]
+    if backend == "native":
+        # Only the native decoder takes any buffer-protocol object; the
+        # pure-Python fallback has only ever been given bytes or bytearray.
+        raws.append(memoryview(bytearray(STRING_RECORDS)))
+    for raw in raws:
+        values = _decode_numeric_or_string(raw, channel, row_count=2)
+        npt.assert_array_equal(values, expected)
+
+
+def test_native_decompressors_return_bytes_when_not_writable():
+    ext = gdb_reader_module._native_ext
+    if ext is None:
+        pytest.skip("pygdb._native is not built in this environment")
+    payload = struct.pack("<3d", 1.5, 2.5, 3.5)
+    compressed = zlib.compress(payload)
+    assert type(ext.zlib_decompress(compressed)) is bytearray
+    out = ext.zlib_decompress(compressed, writable=False)
+    assert type(out) is bytes and out == payload
+
+    chain = helpers.pack_speed_chunk_wrapper(
+        payload, len(payload), helpers.MARKER_STORED_RAW
+    )
+    assert type(ext.decode_speed_blob(chain, len(payload))) is bytearray
+    out = ext.decode_speed_blob(chain, len(payload), writable=False)
+    assert type(out) is bytes and out == payload
+
+
 def test_read_blob_values_bare_blob_inside_compressed_file(tmp_path):
     """
     docs/spec.md section 7.4: a real third on-disk variant -- a blob

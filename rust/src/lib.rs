@@ -18,13 +18,31 @@
 //! reopened the file on every single call, ~1.7-1.9x slower than
 //! opening it once -- a plain Python fix (see `GDB`'s persistent file
 //! handle), unrelated to which language does the reading.
+//!
+//! `decode_fixed_width_strings_ucs4` used to borrow its input zero-copy
+//! with `PyBuffer::as_slice`, which PyO3 0.30 deprecated as unsound (a
+//! borrowed `bytearray` can be resized by another thread while it is
+//! read) and 0.31 removes. A plain copy into an owned `Vec` is the safe
+//! fix but measured slower: on 1,187 real calls (146MB of input, sampled
+//! by size across the sample corpus, alternating runs, medians) the old
+//! borrow took 0.0254s per pass, a `to_vec` copy 0.0336s (+32%), and
+//! taking `bytes` through `PyBytes::as_bytes` (safe, no copy, since
+//! nothing can resize a `bytes`) 0.0254s, the same as the borrow, with
+//! only a `bytearray` argument paying a copy (0.0288s, +13%). So the
+//! function accepts either, and the Python reader now hands it `bytes`:
+//! plain string blobs are read with `f.read` instead of `readinto`, and
+//! the native decompressors take `writable=False` for string channels.
+//! Read end to end, every string blob in the corpus takes the same time
+//! as before (0.229s against 0.228s, 3,561 blobs, almost all plain).
+//! A Rust-owned file handle would remove the question entirely, but was
+//! already tried and not kept (see above).
 
 use std::io::Read;
 
 use pyo3::buffer::PyBuffer;
 use pyo3::exceptions::{PyIndexError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::PyByteArray;
+use pyo3::types::{PyByteArray, PyBytes};
 
 /// Round-trip check that the extension built and loaded correctly.
 #[pyfunction]
@@ -59,9 +77,8 @@ fn ping() -> PyResult<String> {
 /// `bytearray` -- so it's equally safe to keep reading during that
 /// window regardless of what any other thread does. (An earlier
 /// version of this comment claimed detaching here would need
-/// `unsafe`; that was wrong -- see `zlib_decompress`'s docstring for
-/// why `decode_fixed_width_strings_ucs4` is the one function in this
-/// module that genuinely can't do this safely.) Whether detaching
+/// `unsafe`; that was wrong, and `decode_fixed_width_strings_ucs4`
+/// detaches too now -- see its docstring.) Whether detaching
 /// actually helps in practice is a separate question from whether
 /// it's possible: this format's chunks are documented (this module's
 /// top doc comment) as already decoding in well under a millisecond,
@@ -79,6 +96,25 @@ fn lzrw1_decompress<'py>(
     PyByteArray::new_with(py, decompressed_length, |buf| {
         py.detach(|| lzrw1_decompress_impl(data, start, buf))
     })
+}
+
+/// A fresh, zero-initialised `len`-byte buffer filled in place by `fill`:
+/// a writable `bytearray` when `writable`, else an immutable `bytes`. A
+/// caller that only reads the result (the fixed-width string decoder)
+/// asks for `bytes` so it can borrow it later with no copy, which is
+/// safe because nothing can resize a `bytes` (see
+/// `decode_fixed_width_strings_ucs4`).
+fn new_buffer<'py>(
+    py: Python<'py>,
+    len: usize,
+    writable: bool,
+    fill: impl FnOnce(&mut [u8]) -> PyResult<()>,
+) -> PyResult<Bound<'py, PyAny>> {
+    if writable {
+        Ok(PyByteArray::new_with(py, len, fill)?.into_any())
+    } else {
+        Ok(PyBytes::new_with(py, len, fill)?.into_any())
+    }
 }
 
 fn lzrw1_decompress_impl(data: &[u8], start: usize, out: &mut [u8]) -> PyResult<()> {
@@ -277,11 +313,13 @@ fn decode_speed_chain_into(data: &[u8], out: &mut [u8]) -> PyResult<()> {
 /// (LZRW1 expands at most 8x, plus the 12-byte sub-headers) is rejected
 /// before allocating, so a corrupt header can't request a huge buffer.
 #[pyfunction]
+#[pyo3(signature = (data, total_decompressed_length, writable=true))]
 fn decode_speed_blob<'py>(
     py: Python<'py>,
     data: &[u8],
     total_decompressed_length: i64,
-) -> PyResult<Bound<'py, PyByteArray>> {
+    writable: bool,
+) -> PyResult<Bound<'py, PyAny>> {
     let subtype = data
         .get(8..12)
         .map(|b| i32::from_le_bytes([b[0], b[1], b[2], b[3]]))
@@ -312,7 +350,7 @@ fn decode_speed_blob<'py>(
     } else {
         first_length
     };
-    PyByteArray::new_with(py, out_len, |buf| {
+    new_buffer(py, out_len, writable, |buf| {
         py.detach(|| decode_speed_chain_into(data, buf))
     })
 }
@@ -371,12 +409,14 @@ fn decode_speed_blob<'py>(
 /// `new_with`-based functions in this module give up detaching
 /// because it "isn't possible without `unsafe`" -- that was wrong for
 /// `lzrw1_decompress`/`decompress_grd_blocks`, which now detach too;
-/// see their docstrings. `decode_fixed_width_strings_ucs4` is the one
-/// real exception, and for a different, genuine reason: unlike this
-/// function, it reads its input via a zero-copy borrow that can alias
-/// a live, still-Python-visible `bytearray` -- see its own docstring.)
+/// see their docstrings, and so does `decode_fixed_width_strings_ucs4`.)
 #[pyfunction]
-fn zlib_decompress<'py>(py: Python<'py>, data: PyBuffer<u8>) -> PyResult<Bound<'py, PyByteArray>> {
+#[pyo3(signature = (data, writable=true))]
+fn zlib_decompress<'py>(
+    py: Python<'py>,
+    data: PyBuffer<u8>,
+    writable: bool,
+) -> PyResult<Bound<'py, PyAny>> {
     // Copies the (much smaller) *compressed* input into a plain Rust
     // `Vec` -- `flate2::read::ZlibDecoder` wants a `Read`, and
     // `PyBuffer::to_vec` is the safe way to get owned bytes from an
@@ -393,7 +433,7 @@ fn zlib_decompress<'py>(py: Python<'py>, data: PyBuffer<u8>) -> PyResult<Bound<'
         Ok(out)
     })?;
 
-    PyByteArray::new_with(py, decompressed.len(), |buf| {
+    new_buffer(py, decompressed.len(), writable, |buf| {
         py.detach(|| buf.copy_from_slice(&decompressed));
         Ok(())
     })
@@ -539,25 +579,36 @@ fn decompress_grd_blocks<'py>(
 #[pyfunction]
 fn decode_fixed_width_strings_ucs4<'py>(
     py: Python<'py>,
-    data: PyBuffer<u8>,
+    data: &Bound<'py, PyAny>,
     width: usize,
     count: usize,
 ) -> PyResult<(usize, Bound<'py, PyByteArray>)> {
-    // `PyBuffer<u8>` (rather than `&[u8]`, which only accepts `bytes`)
-    // accepts anything implementing Python's buffer protocol -- `bytes`
-    // *and* `bytearray` alike -- without an unsafe cast: `raw` (this
-    // function's caller) is a `bytearray` whenever it came from a
-    // writable-capable decode path (see `_decode_numeric_or_string`'s
-    // docstring), and `&[u8]` would reject that outright (`bytearray`
-    // is not `bytes`). `as_slice` hands back a `&[ReadOnlyCell<u8>]`
-    // view with no copy either way -- reading through `.get()` is safe
-    // regardless of whether the underlying object could in principle be
-    // mutated elsewhere, since holding the GIL for this whole call (no
-    // callback into Python here) means nothing else can run concurrently
-    // to do that.
-    let data = data.as_slice(py).ok_or_else(|| {
-        PyValueError::new_err("decode_fixed_width_strings_ucs4: buffer must be C-contiguous")
-    })?;
+    // `bytes` is immutable, so borrowing its contents is safe, needs no
+    // copy, and stays valid with the GIL released (nothing can resize
+    // it). Anything else that speaks the buffer protocol -- `bytearray`
+    // above all, which `PyBuffer::as_slice` used to borrow zero-copy
+    // until PyO3 0.30 deprecated that as unsound -- could be resized or
+    // freed by another thread while we read, so it is copied into an
+    // owned `Vec` first. The copy is the only price: see this module's
+    // top doc comment for the measurements.
+    if let Ok(bytes) = data.cast::<PyBytes>() {
+        decode_ucs4(py, bytes.as_bytes(), width, count)
+    } else {
+        let owned = PyBuffer::<u8>::get(data)?.to_vec(py)?;
+        decode_ucs4(py, &owned, width, count)
+    }
+}
+
+/// The decode itself, over bytes nothing else can touch (`bytes`' own
+/// contents, or the owned copy of any other buffer), so both passes and
+/// the fill run under `Python::detach`, like this module's other
+/// `new_with` call sites.
+fn decode_ucs4<'py>(
+    py: Python<'py>,
+    data: &[u8],
+    width: usize,
+    count: usize,
+) -> PyResult<(usize, Bound<'py, PyByteArray>)> {
     if data.len() < width * count {
         return Err(PyIndexError::new_err(format!(
             "decode_fixed_width_strings_ucs4: need {} byte(s) for {count} record(s) of width {width}, only {} available",
@@ -571,20 +622,23 @@ fn decode_fixed_width_strings_ucs4<'py>(
     // no allocation or writing yet) relative to the second pass below,
     // and lets that second pass size its output buffer to what the data
     // actually needs instead of the field's on-disk width.
-    let mut ends: Vec<usize> = Vec::with_capacity(count);
-    let mut max_len = 0usize;
-    for i in 0..count {
-        let record_start = i * width;
-        let mut end = width;
-        for j in 0..width {
-            if data[record_start + j].get() == 0 {
-                end = j;
-                break;
+    let (ends, max_len) = py.detach(|| {
+        let mut ends: Vec<usize> = Vec::with_capacity(count);
+        let mut max_len = 0usize;
+        for i in 0..count {
+            let record_start = i * width;
+            let mut end = width;
+            for j in 0..width {
+                if data[record_start + j] == 0 {
+                    end = j;
+                    break;
+                }
             }
+            max_len = max_len.max(end);
+            ends.push(end);
         }
-        max_len = max_len.max(end);
-        ends.push(end);
-    }
+        (ends, max_len)
+    });
 
     // `PyByteArray::new_with` allocates the *Python-owned* buffer up
     // front and hands it to this closure to fill in place -- one
@@ -598,45 +652,25 @@ fn decode_fixed_width_strings_ucs4<'py>(
     // writable, unlike `bytes`', which numpy checks honestly rather
     // than needing any "trust me" unsafe cast.
     //
-    // Unlike this module's other `new_with` call sites (`lzrw1_decompress`,
-    // `zlib_decompress`, `decompress_grd_blocks`), this fill closure does
-    // *not* run under `Python::detach`, and that's not just an unclaimed
-    // win sitting on the table: `data` above is a zero-copy borrow (via
-    // `PyBuffer::as_slice`) that -- per the comment where it's created --
-    // can alias a live, still-Python-visible `bytearray`. Releasing the
-    // GIL while reading through that borrow would let another thread
-    // resize or otherwise mutate the same `bytearray` concurrently,
-    // which could reallocate its backing buffer out from under this
-    // still-live slice -- a genuine data race/use-after-free, not merely
-    // a theoretical one, since `raw` (see above) is documented to
-    // sometimes really be a `bytearray` a caller still holds a
-    // reference to. Doing this safely would mean copying `data` into an
-    // owned buffer first (`PyBuffer::to_vec`, as `zlib_decompress`/
-    // `decompress_grd_blocks` already do for their own inputs), trading
-    // away this function's zero-copy input read -- worth revisiting with
-    // a real benchmark given this is the one genuine hot path in this
-    // module, but not done here speculatively.
+    // No explicit zeroing is needed: `PyByteArray::new_with`'s own doc
+    // comment guarantees "Before calling `init` the bytearray is
+    // zero-initialised" -- a documented part of its public API. Unused
+    // character slots past each record's own decoded length staying 0
+    // (numpy's own "end of string" marker for fixed-width Unicode) falls
+    // out of that guarantee for free.
     let out = PyByteArray::new_with(py, count * max_len * 4, |buf| {
-        // No explicit zeroing needed here: `PyByteArray::new_with`'s own
-        // doc comment guarantees "Before calling `init` the bytearray
-        // is zero-initialised" -- a documented part of its public API,
-        // not an implementation detail this could break on a future
-        // pyo3 upgrade. Unused character slots past each record's own
-        // decoded length staying 0 (numpy's own "end of string" marker
-        // for fixed-width Unicode) falls out of that guarantee for
-        // free; an earlier version of this comment doubted it and
-        // paid for a second, fully redundant zero-pass over the whole
-        // `count * max_len * 4`-byte buffer to be sure.
-        for i in 0..count {
-            let end = ends[i];
-            let record_start = i * width;
-            let out_record = &mut buf[i * max_len * 4..(i + 1) * max_len * 4];
-            for j in 0..end {
-                let b = data[record_start + j].get();
-                let codepoint: u32 = if b < 0x80 { b as u32 } else { 0xFFFD };
-                out_record[j * 4..j * 4 + 4].copy_from_slice(&codepoint.to_le_bytes());
+        py.detach(|| {
+            for i in 0..count {
+                let end = ends[i];
+                let record_start = i * width;
+                let out_record = &mut buf[i * max_len * 4..(i + 1) * max_len * 4];
+                for j in 0..end {
+                    let b = data[record_start + j];
+                    let codepoint: u32 = if b < 0x80 { b as u32 } else { 0xFFFD };
+                    out_record[j * 4..j * 4 + 4].copy_from_slice(&codepoint.to_le_bytes());
+                }
             }
-        }
+        });
         Ok(())
     })?;
     Ok((max_len, out))

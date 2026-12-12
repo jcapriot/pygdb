@@ -17,7 +17,8 @@ crate-type = ["cdylib"]
 # needing a separate build per minor version.
 #
 # abi3t-py315: the free-threaded counterpart (PEP 803, accepted March
-# 2026) -- PyO3 0.29+ and maturin 1.14+ both support it. Enabling both
+# 2026) -- PyO3 0.29+ and maturin 1.14+ both support it (this crate is
+# on 0.30, which adds Python 3.15.0 final support). Enabling both
 # features together follows PyO3's own recommended pattern: building
 # against a target interpreter >=3.15 produces one `abi3.abi3t`-tagged
 # wheel that covers *both* the GIL-enabled and free-threaded builds of
@@ -32,7 +33,7 @@ crate-type = ["cdylib"]
 # interpreter at build time (not just as an install target) -- that's
 # why the cp315t build identifier stays in the matrix even though its
 # *output* is no longer 3.15t-specific.
-pyo3 = { version = "0.29", features = [
+pyo3 = { version = "0.30", features = [
     "abi3-py312",
     "abi3t-py315",
     "extension-module",
