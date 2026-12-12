@@ -56,6 +56,18 @@ from there.
   a plain increment other than 1.0 is the one that would settle the plain
   fiducial pair's [LIKELY] rating.
 
+### Changed
+
+- The Rust extension is built against PyO3 0.30 (was 0.29). The fixed-width
+  string decoder used to borrow its input without a copy through
+  `PyBuffer::as_slice`, which PyO3 0.30 deprecates as unsound (0.31 removes
+  it). It now borrows `bytes` with no copy (safe, since nothing can resize
+  one) and copies any other buffer first, and the reader passes `bytes` for
+  string channels: plain blobs are read with `f.read`, and the native
+  decompressors take a new `writable=False`. Reading every string channel in
+  the sample corpus takes the same time as before. A `bytearray` handed to
+  the decoder directly is copied, about 13% slower.
+
 ### Documentation
 
 - `docs/spec.md` section 7.6: a blob that fits in one page is stored plain in
