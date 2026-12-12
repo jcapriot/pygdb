@@ -1491,7 +1491,8 @@ conforming reader already handles or skips all of them defensively),
 but their actual meaning is genuinely **[UNKNOWN]**. Where a single
 field value would help (the header words, channel `+108`/`+116`, the user
 table, line types and the line block, projection method codes, slot 7,
-IPJ members 1-3, the `MAKER` field and the `EXT` list), the reader issues
+IPJ members 1-3, the `MAKER` field, the `EXT` list, a blob's class, and a
+blob's fiducial pair), the reader issues
 a `GDBUnseenFeatureWarning` when a file differs from every file seen, so
 a user can report it (`pygdb.unseen`):
 
@@ -1510,9 +1511,13 @@ a user can report it (`pygdb.unseen`):
   `"IPJ\0"` name, misread as a type code), and §9 now has a partially
   decoded binary framing for the REG case, but most of a REG blob's
   content is still recovered by string search, not full decoding.
-- Parts of the blob-header trailer (§6.3, §7.4): `+24..+31` in the plain
-  header. `+16` (timestamp or unset) and `+20` (blob class) are now
-  explained.
+- The plain blob header's fiducial pair (§6.3), which is only **[LIKELY]**:
+  every non-empty plain blob in the corpus has a whole-number start and an
+  increment of exactly 1.0, so the increment is untested. The reader issues
+  an unseen-feature notice for a plain blob with any other pair, for a
+  blob class other than 100, 200 or 202, and for a compressed blob whose
+  pair doesn't decode (provenance notes §6.2f). `+16` (timestamp or unset)
+  and `+20` (blob class) are explained.
 - The channel-record `+108` field (§3.1) — always `1.0`, no confirmed
   meaning. (`+94`/`+96` are now the display width and decimals.)
 - The superuser record's `0x20000` category bit (§3.3). (The line-handle

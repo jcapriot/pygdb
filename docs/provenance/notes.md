@@ -1717,6 +1717,38 @@ varying 8 bytes mean is **[UNKNOWN]**.
 bytes on 49 of 49 files, and the `MAKER` field after the tool name is 0
 wherever a record decodes.
 
+### 6.2f Blob-header constants measured on the corpus -- baselines for the unseen-feature notices
+
+Session 19, over every live blob of the 52 `.gdb` files under `samples/`
+(142,948 blobs: 112,185 plain, 27,932 compressed, 2,831 administrative).
+Per 4-byte word of each class's header. These are the baselines
+`pygdb.unseen.check_blobs` compares against. None is a statement about what
+the field means.
+
+| Field | Value | Count |
+|---|---|---|
+| Class (`+20`) | 100 (administrative), 200 (plain data) or 202 (compressed data) | 142,948 of 142,948 |
+| Plain data blob, row count > 0 and a valid `GS_*` type code at `+44`: pair at `+24`/`+32` | whole-number start, increment exactly 1.0 | 112,075 of 112,075 |
+| Compressed blob: pair at `+32`/`+40` | decodes (finite start, positive finite increment) | 27,932 of 27,932 |
+
+- **Plain pair low words.** Of the 112,185 plain blobs, 112,075 have `+24`
+  and `+32` low words 0 and `+36` = `0x3ff00000`, which is float64 1.0. The
+  other 110 are the empty blobs of `Brunt_mag_2017.gdb` (section 6.6h),
+  which hold the dummy -1e32 in both fields.
+- **Compressed increments** are 1.0 (26,844 blobs) and 0.125 (1,088 blobs,
+  `DB_Mag_1212.gdb` and `DB_Mag_1213.gdb`), plus 0.1 in private files
+  outside the corpus (section 6.6g). The increment's value is therefore not
+  a baseline, only that the pair decodes. The low halves of the start and
+  increment are 0 on all 27,932 compressed blobs, which is only because
+  every start and increment here is a whole number or a binary fraction;
+  0.1 breaks it.
+- **Not baselined, because not constant:** `+4` `n_pages` and `+8`
+  `n_pages_dup` (they differ on 685 blobs), the blob index, the write time
+  (`+16`), sizes, row counts, and the administrative `+28` word (six
+  distinct values, `ff00f00f` on 2,715 of 2,831).
+- **Not baselined, because thin:** the empty plain blobs' dummy pair is
+  one file's 110 blobs. A notice there could fire on harmless variation.
+
 ### 6.3 Line table — [LIKELY] existence and stride, [UNKNOWN] full layout
 
 Searching for the real line name `"L1000"` (from the CSV) found 631

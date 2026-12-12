@@ -39,6 +39,13 @@ from there.
   `BlobHeader.fid_start` and `BlobHeader.fid_increment` carry the same
   pair, or `None` where the header doesn't (administrative blobs, older
   files). No export moves values by it.
+- Unseen-feature notices for blob headers: a blob class other than 100,
+  200 or 202, a plain data blob whose fiducial pair isn't a whole-number
+  start with increment 1.0, and a compressed blob whose pair doesn't decode
+  now raise a `GDBUnseenFeatureWarning`, and show up in
+  `unseen_feature_report`. Every file in the corpus is silent. The notice for
+  a plain increment other than 1.0 is the one that would settle the plain
+  fiducial pair's [LIKELY] rating.
 
 ### Documentation
 
