@@ -4435,3 +4435,34 @@ Recorded in notes.md section 6.5g and spec section 7.6.
 7. **Regression test.** `test_blobs_over_one_page_are_compressed_in_a_file_that_compresses`
    asserts items 2's two bounds on every corpus file, so a new file that
    breaks the pattern fails loudly.
+
+## Session 21 -- can a plain blob be mistaken for a compressed one? (2026-12-12)
+
+Prompted by a question after Session 20: if a plain blob's data happened to
+start with the chunk magic, would the reader decode it as compressed, and
+would that give nonsense? A reader-robustness question, not a new format
+fact, so the format-side result is only the corpus tally in notes.md section
+6.2f.
+
+1. **Tried the accident, then the deliberate case.** A plain blob whose second
+   float64 equals the 8-byte magic (about 4.7e271) is taken for compressed but
+   fails at the subtype check (it reads the next value's bytes as 0), giving
+   no values and a warning. A blob laid out as magic, subtype 2, a few bytes,
+   then a real zlib stream is decoded without any warning: the reader
+   returned the stream's [101, 102, 103] for a blob whose header says plain
+   with 6 values. The `DB_COMP_SIZE` path never compared the result with the
+   header's `+24` total or the row count.
+2. **Checked what separates real blobs.** In the 32 compressing files, class
+   (`+20`) 202 coincides with the magic at `+56` on 27,932 of 27,932 blobs and
+   class 200 with no magic on 30,756 of 30,756, no other combination. So the
+   header's class is a clean discriminator on every real file.
+3. **Changed the reader.** A class-200 blob is decoded as plain without
+   probing; any other class keeps the probe (the synthetic fixtures use class
+   0). The zlib path now warns when the decompressed size disagrees with
+   `+24` and still returns the data. The decoded values of all 58,688 blobs
+   in the compressing corpus files hash identically before and after, with
+   zero warnings either way.
+4. **Regression tests.** The crafted blob is now a test (it failed on the old
+   code), the size mismatch has one, and
+   `test_blob_class_matches_chunk_magic_and_zlib_size_matches_header` holds the
+   two corpus facts so a file that breaks them fails loudly.

@@ -1731,6 +1731,13 @@ the field means.
 | Plain data blob, row count > 0 and a valid `GS_*` type code at `+44`: pair at `+24`/`+32` | whole-number start, increment exactly 1.0 | 112,075 of 112,075 |
 | Compressed blob: pair at `+32`/`+40` | decodes (finite start, positive finite increment) | 27,932 of 27,932 |
 
+- **Class and chunk magic agree.** In the 32 files that declare compression,
+  class 202 coincides with the 8-byte chunk magic at `+56` on 27,932 of
+  27,932 blobs, and class 200 with no magic on 30,756 of 30,756. No blob has
+  one without the other. A `DB_COMP_SIZE` blob's `+24` equals its zlib
+  stream's decompressed size on every Size blob (more than 3,000 of them).
+  These are the baselines behind the reader's class-200 guard and the zlib
+  size check (Session 21).
 - **Plain pair low words.** Of the 112,185 plain blobs, 112,075 have `+24`
   and `+32` low words 0 and `+36` = `0x3ff00000`, which is float64 1.0. The
   other 110 are the empty blobs of `Brunt_mag_2017.gdb` (section 6.6h),

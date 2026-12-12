@@ -955,6 +955,15 @@ compression was off. The four files above (`DB_Mag_1027`, `DB_Rad_1027`,
 `DB_Mag_1141`, `DB_Rad_1141`) are the ones this does not explain: they
 hold thousands of multi-page blobs, all stored plain.
 
+**How the reader tells the two apart.** A blob's class (§6.3) and the chunk
+magic at `+56` (§7.4) agree on every blob of every compressing file: class
+202 with the magic on 27,932 of 27,932, class 200 without it on 30,756 of
+30,756, and no other combination (provenance notes §6.2f). The reader takes
+class 200 as plain without probing for the magic, so data that merely
+starts with the magic is not mistaken for a compressed blob, and probes for
+the magic otherwise. A `DB_COMP_SIZE` blob's zlib stream is also checked
+against the `+24` total (§7.4), which it equals on every Size blob seen.
+
 ---
 
 ## 8. Coordinate-system (IPJ) metadata

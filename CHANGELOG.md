@@ -12,6 +12,12 @@ from there.
 
 ### Fixed
 
+- A blob whose header says it is plain (class 200) is no longer taken for a
+  compressed one because its data happens to start with the chunk magic. The
+  reader trusts the header's class and only probes for the magic otherwise.
+  A `DB_COMP_SIZE` blob whose zlib stream decompresses to a different size
+  than its header's `+24` total now warns (the data is still returned). Both
+  hold on every blob in the corpus, so real files decode exactly as before.
 - A compressed file whose fiducial increment is not a whole binary
   fraction (0.1 s, as in 10 Hz data with time fiducials) now lists its
   channels. `channels_on_line` and `iter_line` returned nothing for every
