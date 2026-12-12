@@ -382,7 +382,9 @@ def decode_speed_chunk(data: bytes, chunk: SpeedChunk):
         ) from e
 
 
-def decode_speed_blob(data: bytes, total_decompressed_length: int = 0):
+def decode_speed_blob(
+    data: bytes, total_decompressed_length: int = 0, writable: bool = True
+):
     """
     Decode every chunk of a DB_COMP_SPEED blob, in order.
 
@@ -398,6 +400,12 @@ def decode_speed_blob(data: bytes, total_decompressed_length: int = 0):
         chunk until this many bytes have been produced. If not positive
         (a header that doesn't carry it, as in some hand-built
         fixtures), only the first chunk is decoded.
+    writable : bool, default True
+        With the native backend, whether the result is a writable
+        `bytearray` (the default) or an immutable `bytes`. A caller that
+        only reads the result, such as the fixed-width string decoder,
+        asks for `bytes` so that decoder can borrow it with no copy. The
+        pure-Python fallback ignores it.
 
     Returns
     -------
@@ -433,7 +441,9 @@ def decode_speed_blob(data: bytes, total_decompressed_length: int = 0):
     """
     if _native_ext is not None and isinstance(data, bytes):
         try:
-            return _native_ext.decode_speed_blob(data, total_decompressed_length)
+            return _native_ext.decode_speed_blob(
+                data, total_decompressed_length, writable
+            )
         except (ValueError, IndexError) as e:
             raise LZRW1DecodeError(str(e)) from e
     return _decode_speed_blob_py(data, total_decompressed_length)

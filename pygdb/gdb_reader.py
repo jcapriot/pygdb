@@ -2286,7 +2286,13 @@ def read_blob_values(
             return np.array([])
         with _file_handle(path, file) as f:
             f.seek(blob.data_offset)
-            raw = _read_writable(f, blob.row_count * width)
+            # A string channel is only read, never handed back as a view, so
+            # plain `bytes` will do; the native string decoder borrows that
+            # with no copy, where a `bytearray` has to be copied first.
+            if channel.is_string:
+                raw = f.read(blob.row_count * width)
+            else:
+                raw = _read_writable(f, blob.row_count * width)
         return _decode_numeric_or_string(raw, channel, blob.row_count)
 
     # comp_level != 0: could still be any of three real on-disk variants
@@ -2336,7 +2342,13 @@ def read_blob_values(
             return np.array([])
         with _file_handle(path, file) as f:
             f.seek(blob.data_offset)
-            raw = _read_writable(f, blob.row_count * width)
+            # A string channel is only read, never handed back as a view, so
+            # plain `bytes` will do; the native string decoder borrows that
+            # with no copy, where a `bytearray` has to be copied first.
+            if channel.is_string:
+                raw = f.read(blob.row_count * width)
+            else:
+                raw = _read_writable(f, blob.row_count * width)
         return _decode_numeric_or_string(raw, channel, blob.row_count)
 
     # Compressed (DB_COMP_SPEED / DB_COMP_SIZE): 56-byte blob header,
@@ -2406,7 +2418,9 @@ def read_blob_values(
         # stdlib's own graceful-degradation warning below covers it.
         if _native_ext is not None:
             try:
-                decompressed = _native_ext.zlib_decompress(raw_span[16:])
+                decompressed = _native_ext.zlib_decompress(
+                    raw_span[16:], writable=not channel.is_string
+                )
             except ValueError:
                 decompressed = None
         if decompressed is None:
@@ -2418,7 +2432,9 @@ def read_blob_values(
                 # a `bytearray` here is a deliberate, explicit copy so
                 # that every numeric channel ends up writable regardless
                 # of which compression mode or backend produced it.
-                decompressed = bytearray(d.decompress(raw_span[16:]))
+                decompressed = d.decompress(raw_span[16:])
+                if not channel.is_string:
+                    decompressed = bytearray(decompressed)
             except zlib.error as e:
                 _warn(
                     f"blob_index={blob.blob_index}: zlib decompression failed ({e}) "
@@ -2454,7 +2470,9 @@ def read_blob_values(
             struct.unpack("<i", total_field)[0] if len(total_field) == 4 else 0
         )
         try:
-            decompressed = _lzrw1.decode_speed_blob(raw_span, total_decompressed)
+            decompressed = _lzrw1.decode_speed_blob(
+                raw_span, total_decompressed, writable=not channel.is_string
+            )
         except _lzrw1.LZRW1DecodeError as e:
             _warn(
                 f"blob_index={blob.blob_index}: LZRW1 chunk decode failed ({e}) "
