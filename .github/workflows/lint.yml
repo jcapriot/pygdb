@@ -1,0 +1,52 @@
+name: Lint
+
+# Ruff for the Python code and rustfmt/clippy for the Rust extension.
+# pre-commit.ci also runs the ruff hooks on PRs, but it has no Rust
+# toolchain, so the Rust checks (and a plain copy of the ruff ones) live
+# here. The ruff version matches the pin in .pre-commit-config.yaml.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch: {}
+
+jobs:
+  ruff:
+    name: ruff
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install ruff
+        run: pip install ruff==0.17.7
+
+      - name: Lint
+        run: ruff check pygdb tests
+
+      - name: Check formatting
+        run: ruff format --check pygdb tests
+
+  rust:
+    name: rustfmt and clippy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # pyo3's build script wants a Python interpreter to read its version from.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install rustfmt and clippy
+        run: rustup component add rustfmt clippy
+
+      - name: rustfmt
+        run: cargo fmt --manifest-path rust/Cargo.toml -- --check
+
+      - name: clippy
+        run: cargo clippy --manifest-path rust/Cargo.toml --all-targets -- -D warnings

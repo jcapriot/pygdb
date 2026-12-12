@@ -8,15 +8,18 @@ test_integration_samples.py for tests against the real local corpus.
 from __future__ import annotations
 
 import struct
+from pathlib import Path
 
+import helpers
 import numpy as np
 import numpy.testing as npt
 import pytest
+from helpers import ChannelSpec, LineSpec, build_gdb_bytes, build_real_layout_gdb_bytes
 
 import pygdb.gdb_reader as gdb_reader_module
 from pygdb.gdb_reader import (
-    BlobHeader,
     COMPRESSED_BLOB_HEADER_SIZE,
+    BlobHeader,
     GDBParseWarning,
     _decode_numeric_or_string,
     check_magic,
@@ -31,9 +34,6 @@ from pygdb.gdb_reader import (
     read_channels,
     read_lines,
 )
-
-import helpers
-from helpers import ChannelSpec, LineSpec, build_gdb_bytes, build_real_layout_gdb_bytes
 
 
 @pytest.fixture(params=["python", "native"])
@@ -57,6 +57,7 @@ def backend(request, monkeypatch):
 
 # -- magic / header -----------------------------------------------------------
 
+
 def test_check_magic():
     assert check_magic(b"!CBD" + b"\x00" * 20)
     assert not check_magic(b"NOPE" + b"\x00" * 20)
@@ -72,12 +73,27 @@ def test_magic_signature_common_case():
 def test_header_fields_basic():
     header = bytearray(128)
     header[0:4] = b"!CBD"
-    for offset, value in ((24, 50), (28, 7), (36, 9), (40, 10), (44, 600), (48, 450), (100, 1024), (120, 2)):
+    for offset, value in (
+        (24, 50),
+        (28, 7),
+        (36, 9),
+        (40, 10),
+        (44, 600),
+        (48, 450),
+        (100, 1024),
+        (120, 2),
+    ):
         struct.pack_into("<i", header, offset, value)
     fields = header_fields(bytes(header))
     assert fields == {
-        "chans_max": 50, "blobs_max": 7, "lines_max": 9, "users_max": 10,
-        "index_slots": 600, "data_slots": 450, "page_size": 1024, "comp_level": 2,
+        "chans_max": 50,
+        "blobs_max": 7,
+        "lines_max": 9,
+        "users_max": 10,
+        "index_slots": 600,
+        "data_slots": 450,
+        "page_size": 1024,
+        "comp_level": 2,
     }
 
 
@@ -90,25 +106,31 @@ def test_header_fields_truncated_warns_and_returns_none():
 # -- channel table -------------------------------------------------------------
 
 SIMPLE_CHANNELS = [
-    ChannelSpec("Fiducial", dtype_code=3),          # GS_LONG
-    ChannelSpec("Easting", dtype_code=5),           # GS_DOUBLE
+    ChannelSpec("Fiducial", dtype_code=3),  # GS_LONG
+    ChannelSpec("Easting", dtype_code=5),  # GS_DOUBLE
     ChannelSpec("LineName", dtype_code=-8, string_width=8),
     ChannelSpec("Depths", dtype_code=5, array_width=3),
 ]
 SIMPLE_LINES = [
-    LineSpec("L100", data={
-        "Fiducial": [1, 2, 3],
-        "Easting": [100.0, 100.5, 101.0],
-        "LineName": ["L100", "L100", "L100"],
-        # array_width=3, flattened: 3 fiducials x 3 elements each = 9 values
-        "Depths": [0.0, 1.5, 3.0, 4.5, 6.0, 7.5, 9.0, 10.5, 12.0],
-    }),
-    LineSpec("L200", data={
-        "Fiducial": [10, 11],
-        "Easting": [200.0, 200.5],
-        "LineName": ["L200", "L200"],
-        # no "Depths" on this line -- a real, sparse, deliberately-missing case
-    }),
+    LineSpec(
+        "L100",
+        data={
+            "Fiducial": [1, 2, 3],
+            "Easting": [100.0, 100.5, 101.0],
+            "LineName": ["L100", "L100", "L100"],
+            # array_width=3, flattened: 3 fiducials x 3 elements each = 9 values
+            "Depths": [0.0, 1.5, 3.0, 4.5, 6.0, 7.5, 9.0, 10.5, 12.0],
+        },
+    ),
+    LineSpec(
+        "L200",
+        data={
+            "Fiducial": [10, 11],
+            "Easting": [200.0, 200.5],
+            "LineName": ["L200", "L200"],
+            # no "Depths" on this line -- a real, sparse, deliberately-missing case
+        },
+    ),
 ]
 
 
@@ -181,8 +203,8 @@ def test_channel_table_rejects_a_leftover_record_with_zero_array_width(tmp_path)
     data = bytearray(build_gdb_bytes(SIMPLE_CHANNELS, SIMPLE_LINES))
     channel_table_start = 256  # matches build_gdb_bytes's own layout
     first = channel_table_start
-    struct.pack_into("<h", data, first + 84, 0)    # GS_BYTE, a valid code
-    struct.pack_into("<h", data, first + 118, 0)   # zero elements per fiducial
+    struct.pack_into("<h", data, first + 84, 0)  # GS_BYTE, a valid code
+    struct.pack_into("<h", data, first + 118, 0)  # zero elements per fiducial
     path = tmp_path / "leftover_record.gdb"
     path.write_bytes(bytes(data))
 
@@ -192,6 +214,7 @@ def test_channel_table_rejects_a_leftover_record_with_zero_array_width(tmp_path)
 
 
 # -- line table -----------------------------------------------------------------
+
 
 def test_read_lines_happy_path(tmp_path):
     path = tmp_path / "test.gdb"
@@ -219,6 +242,7 @@ def test_find_line_table_raises_on_no_match():
 
 # -- blob chain: uncompressed ----------------------------------------------------
 
+
 def test_iter_blobs_and_find_blob_roundtrip(tmp_path):
     path = tmp_path / "test.gdb"
     path.write_bytes(build_gdb_bytes(SIMPLE_CHANNELS, SIMPLE_LINES))
@@ -234,7 +258,9 @@ def test_iter_blobs_and_find_blob_roundtrip(tmp_path):
     assert blob is not None
     assert blob.blob_index == 0 * chans_max + 1
 
-    assert find_blob(str(path), line_slot=1, channel_slot=3) is None  # L200 has no Depths
+    assert (
+        find_blob(str(path), line_slot=1, channel_slot=3) is None
+    )  # L200 has no Depths
 
 
 def test_read_blob_values_uncompressed_numeric_and_string(tmp_path):
@@ -294,7 +320,12 @@ def test_decode_array_channel_truncated_flat_count_drops_incomplete_row():
     from pygdb.gdb_reader import ChannelRecord
 
     channel = ChannelRecord(
-        index=0, offset=0, name="Depths", dtype_code=5, format_code=0, raw=b"",
+        index=0,
+        offset=0,
+        name="Depths",
+        dtype_code=5,
+        format_code=0,
+        raw=b"",
         array_width=3,
     )
     # 3 full rows worth of data (9 doubles) plus 1 extra, incomplete value.
@@ -318,7 +349,12 @@ def test_decode_string_array_channel_edge_case(backend):
     from pygdb.gdb_reader import ChannelRecord
 
     channel = ChannelRecord(
-        index=0, offset=0, name="Labels", dtype_code=-4, format_code=0, raw=b"",
+        index=0,
+        offset=0,
+        name="Labels",
+        dtype_code=-4,
+        format_code=0,
+        raw=b"",
         array_width=2,
     )
     raw = b"AB\x00\x00" + b"CD\x00\x00" + b"EF\x00\x00" + b"GH\x00\x00"
@@ -348,9 +384,10 @@ def test_decode_string_channel_edge_cases(tmp_path, backend):
     assert channel.is_string
 
     raw = (
-        b"abc\x00\x00\x00\x00\x00"              # null mid-record
-        + b"exactly8"                             # exactly width, no null at all
-        + bytes([0xC3, 0xA9]) + b"\x00" * 6       # non-ASCII bytes -> U+FFFD each
+        b"abc\x00\x00\x00\x00\x00"  # null mid-record
+        + b"exactly8"  # exactly width, no null at all
+        + bytes([0xC3, 0xA9])
+        + b"\x00" * 6  # non-ASCII bytes -> U+FFFD each
     )
     values = _decode_numeric_or_string(raw, channel, row_count=3)
     npt.assert_array_equal(values, ["abc", "exactly8", "��"])
@@ -441,7 +478,9 @@ def test_iter_blobs_resumes_after_a_page_that_is_not_a_blob(tmp_path):
     blob_start = struct.unpack_from("<i", full, 108)[0] * page_size
     first_blob_pages = struct.unpack_from("<i", full, blob_start + 4)[0]
     cut = blob_start + first_blob_pages * page_size
-    data = full[:cut] + bytes(page_size) + bytes(page_size) + full[cut:]  # two zero pages
+    data = (
+        full[:cut] + bytes(page_size) + bytes(page_size) + full[cut:]
+    )  # two zero pages
     path = tmp_path / "gap.gdb"
     path.write_bytes(data)
 
@@ -452,6 +491,7 @@ def test_iter_blobs_resumes_after_a_page_that_is_not_a_blob(tmp_path):
 
 
 # -- blob chain: compressed (standalone fragments, no symbol table needed) ------
+
 
 def _write(tmp_path, name, data: bytes) -> str:
     path = tmp_path / name
@@ -469,10 +509,18 @@ def test_read_blob_values_compressed_zlib(tmp_path):
     from pygdb.gdb_reader import ChannelRecord
 
     blob = BlobHeader(
-        offset=0, n_pages=1, n_pages_dup=1, blob_index=0,
-        timestamp=0, reserved_200=0, row_count=3, gs_type_code=5,
+        offset=0,
+        n_pages=1,
+        n_pages_dup=1,
+        blob_index=0,
+        timestamp=0,
+        reserved_200=0,
+        row_count=3,
+        gs_type_code=5,
     )
-    channel = ChannelRecord(index=0, offset=0, name="x", dtype_code=5, format_code=0, raw=b"")
+    channel = ChannelRecord(
+        index=0, offset=0, name="x", dtype_code=5, format_code=0, raw=b""
+    )
 
     values = read_blob_values(path, blob, channel, comp_level=2, page_size=page_size)
     npt.assert_array_equal(values, [1.5, 2.5, 3.5])
@@ -486,16 +534,26 @@ def test_read_blob_values_compressed_lzrw1(tmp_path):
     from pygdb.gdb_reader import ChannelRecord
 
     payload = helpers.encode_lzrw1_literal(struct.pack("<2i", 42, 43))
-    wrapper = helpers.pack_speed_chunk_wrapper(payload, decompressed_length=8, marker=helpers.MARKER_COMPRESSED)
+    wrapper = helpers.pack_speed_chunk_wrapper(
+        payload, decompressed_length=8, marker=helpers.MARKER_COMPRESSED
+    )
     prefix = b"\x00" * COMPRESSED_BLOB_HEADER_SIZE
     page_size = len(prefix) + len(wrapper)
     path = _write(tmp_path, "speed.gdb", prefix + wrapper)
 
     blob = BlobHeader(
-        offset=0, n_pages=1, n_pages_dup=1, blob_index=0,
-        timestamp=0, reserved_200=0, row_count=2, gs_type_code=3,
+        offset=0,
+        n_pages=1,
+        n_pages_dup=1,
+        blob_index=0,
+        timestamp=0,
+        reserved_200=0,
+        row_count=2,
+        gs_type_code=3,
     )
-    channel = ChannelRecord(index=0, offset=0, name="x", dtype_code=3, format_code=0, raw=b"")
+    channel = ChannelRecord(
+        index=0, offset=0, name="x", dtype_code=3, format_code=0, raw=b""
+    )
 
     values = read_blob_values(path, blob, channel, comp_level=1, page_size=page_size)
     npt.assert_array_equal(values, [42, 43])
@@ -509,16 +567,26 @@ def test_read_blob_values_compressed_lzrw1_stored_raw(tmp_path):
     from pygdb.gdb_reader import ChannelRecord
 
     payload = struct.pack("<2i", 7, 8)  # stored verbatim, no compression
-    wrapper = helpers.pack_speed_chunk_wrapper(payload, decompressed_length=len(payload), marker=helpers.MARKER_STORED_RAW)
+    wrapper = helpers.pack_speed_chunk_wrapper(
+        payload, decompressed_length=len(payload), marker=helpers.MARKER_STORED_RAW
+    )
     prefix = b"\x00" * COMPRESSED_BLOB_HEADER_SIZE
     page_size = len(prefix) + len(wrapper)
     path = _write(tmp_path, "speed_raw.gdb", prefix + wrapper)
 
     blob = BlobHeader(
-        offset=0, n_pages=1, n_pages_dup=1, blob_index=0,
-        timestamp=0, reserved_200=0, row_count=2, gs_type_code=3,
+        offset=0,
+        n_pages=1,
+        n_pages_dup=1,
+        blob_index=0,
+        timestamp=0,
+        reserved_200=0,
+        row_count=2,
+        gs_type_code=3,
     )
-    channel = ChannelRecord(index=0, offset=0, name="x", dtype_code=3, format_code=0, raw=b"")
+    channel = ChannelRecord(
+        index=0, offset=0, name="x", dtype_code=3, format_code=0, raw=b""
+    )
 
     values = read_blob_values(path, blob, channel, comp_level=1, page_size=page_size)
     npt.assert_array_equal(values, [7, 8])
@@ -543,22 +611,36 @@ def test_read_blob_values_compressed_lzrw1_multi_chunk_regression(tmp_path):
     raw = expected.tobytes()
     sizes = [chunk_rows * 8, chunk_rows * 8, 100 * 8]
     offsets = [0, sizes[0], sizes[0] + sizes[1]]
-    parts = [raw[o:o + n] for o, n in zip(offsets, sizes)]
-    chain = helpers.pack_speed_chunk_wrapper(parts[0], sizes[0], helpers.MARKER_STORED_RAW)
+    parts = [raw[o : o + n] for o, n in zip(offsets, sizes)]
+    chain = helpers.pack_speed_chunk_wrapper(
+        parts[0], sizes[0], helpers.MARKER_STORED_RAW
+    )
     for part in parts[1:]:
-        chain += helpers.pack_speed_continuation_chunk(part, len(part), helpers.MARKER_STORED_RAW)
+        chain += helpers.pack_speed_continuation_chunk(
+            part, len(part), helpers.MARKER_STORED_RAW
+        )
     # Real blobs are padded out to whole pages with non-zero bytes.
     chain += bytes([0xAB]) * 300
     blob_bytes = helpers.pack_compressed_blob_header(len(raw)) + chain
     path = _write(tmp_path, "multi_chunk.gdb", blob_bytes)
 
     blob = BlobHeader(
-        offset=0, n_pages=1, n_pages_dup=1, blob_index=0,
-        timestamp=0, reserved_200=0, row_count=0, gs_type_code=5,
+        offset=0,
+        n_pages=1,
+        n_pages_dup=1,
+        blob_index=0,
+        timestamp=0,
+        reserved_200=0,
+        row_count=0,
+        gs_type_code=5,
     )
-    channel = ChannelRecord(index=0, offset=0, name="x", dtype_code=5, format_code=0, raw=b"")
+    channel = ChannelRecord(
+        index=0, offset=0, name="x", dtype_code=5, format_code=0, raw=b""
+    )
 
-    values = read_blob_values(path, blob, channel, comp_level=1, page_size=len(blob_bytes))
+    values = read_blob_values(
+        path, blob, channel, comp_level=1, page_size=len(blob_bytes)
+    )
     assert len(values) == rows
     npt.assert_array_equal(values, expected)
     assert values.flags.writeable
@@ -578,10 +660,18 @@ def test_read_blob_values_bare_blob_inside_compressed_file(tmp_path):
     path = _write(tmp_path, "bare.gdb", plain_blob)
 
     blob = BlobHeader(
-        offset=0, n_pages=1, n_pages_dup=1, blob_index=0,
-        timestamp=0, reserved_200=0, row_count=2, gs_type_code=5,
+        offset=0,
+        n_pages=1,
+        n_pages_dup=1,
+        blob_index=0,
+        timestamp=0,
+        reserved_200=0,
+        row_count=2,
+        gs_type_code=5,
     )
-    channel = ChannelRecord(index=0, offset=0, name="x", dtype_code=5, format_code=0, raw=b"")
+    channel = ChannelRecord(
+        index=0, offset=0, name="x", dtype_code=5, format_code=0, raw=b""
+    )
 
     # comp_level=2 (declared compressed at the file level), but this
     # specific blob has no chunk magic at the expected offset.
@@ -597,10 +687,18 @@ def test_read_blob_values_administrative_blob_negative_row_count_warns(tmp_path)
 
     path = _write(tmp_path, "admin.gdb", b"\x00" * 64)
     blob = BlobHeader(
-        offset=0, n_pages=1, n_pages_dup=1, blob_index=999,
-        timestamp=0, reserved_200=0, row_count=-1, gs_type_code=4670802,
+        offset=0,
+        n_pages=1,
+        n_pages_dup=1,
+        blob_index=999,
+        timestamp=0,
+        reserved_200=0,
+        row_count=-1,
+        gs_type_code=4670802,
     )
-    channel = ChannelRecord(index=0, offset=0, name="x", dtype_code=5, format_code=0, raw=b"")
+    channel = ChannelRecord(
+        index=0, offset=0, name="x", dtype_code=5, format_code=0, raw=b""
+    )
 
     with pytest.warns(GDBParseWarning):
         values = read_blob_values(path, blob, channel, comp_level=0)
@@ -609,9 +707,12 @@ def test_read_blob_values_administrative_blob_negative_row_count_warns(tmp_path)
 
 # -- blob directory and exact line table ------------------------------------------
 
+
 def _real_layout_file(tmp_path, **kwargs):
     path = tmp_path / "real.gdb"
-    path.write_bytes(build_real_layout_gdb_bytes(SIMPLE_CHANNELS, SIMPLE_LINES, **kwargs))
+    path.write_bytes(
+        build_real_layout_gdb_bytes(SIMPLE_CHANNELS, SIMPLE_LINES, **kwargs)
+    )
     return str(path)
 
 
@@ -621,7 +722,9 @@ def test_read_blob_directory_maps_live_slots_to_start_page_and_page_count(tmp_pa
     blobs = {b.blob_index: b for b in iter_blobs(path)}
     first = min(b.offset for b in blobs.values())
 
-    assert directory.data_slots == (len(SIMPLE_LINES) + 1) * len(SIMPLE_CHANNELS)  # +1 spare line slot
+    assert directory.data_slots == (len(SIMPLE_LINES) + 1) * len(
+        SIMPLE_CHANNELS
+    )  # +1 spare line slot
     assert set(directory.entries) == set(blobs)
     for index, (word, n_pages) in directory.entries.items():
         assert word == 0x80000000 | ((blobs[index].offset - first) // 64)
@@ -634,9 +737,11 @@ def test_read_blob_directory_is_none_when_the_directory_is_all_zero(tmp_path):
 
 def test_read_blob_directory_is_none_when_header_words_are_inconsistent(tmp_path):
     path = _real_layout_file(tmp_path)
-    data = bytearray(open(path, "rb").read())
-    struct.pack_into("<i", data, 48, struct.unpack_from("<i", data, 48)[0] + 1)  # data_slots != lines_max*chans_max
-    open(path, "wb").write(data)
+    data = bytearray(Path(path).read_bytes())
+    struct.pack_into(
+        "<i", data, 48, struct.unpack_from("<i", data, 48)[0] + 1
+    )  # data_slots != lines_max*chans_max
+    Path(path).write_bytes(data)
     assert read_blob_directory(path) is None
 
 
@@ -651,7 +756,10 @@ def test_read_blob_directory_is_none_for_the_legacy_layout_and_bad_magic(tmp_pat
 
 def test_directory_resolve_reports_each_status(tmp_path):
     from pygdb.gdb_reader import (
-        DIRECTORY_ABSENT, DIRECTORY_INVALID, DIRECTORY_LIVE, DIRECTORY_OUTSIDE,
+        DIRECTORY_ABSENT,
+        DIRECTORY_INVALID,
+        DIRECTORY_LIVE,
+        DIRECTORY_OUTSIDE,
     )
 
     path = _real_layout_file(tmp_path, unlisted=[(SIMPLE_LINES[0].name, "Easting")])
@@ -660,23 +768,34 @@ def test_directory_resolve_reports_each_status(tmp_path):
     first = min(by_offset)
     live_index = next(i for i in directory.entries)
     assert directory.resolve(live_index, by_offset, first, 64)[0] == DIRECTORY_LIVE
-    assert directory.resolve(1, by_offset, first, 64)[0] == DIRECTORY_ABSENT      # L-first/Easting, unlisted
-    assert directory.resolve(directory.data_slots, by_offset, first, 64)[0] == DIRECTORY_OUTSIDE
-    assert directory.resolve(live_index, {}, first, 64)[0] == DIRECTORY_INVALID    # start page is no known blob
+    assert (
+        directory.resolve(1, by_offset, first, 64)[0] == DIRECTORY_ABSENT
+    )  # L-first/Easting, unlisted
+    assert (
+        directory.resolve(directory.data_slots, by_offset, first, 64)[0]
+        == DIRECTORY_OUTSIDE
+    )
+    assert (
+        directory.resolve(live_index, {}, first, 64)[0] == DIRECTORY_INVALID
+    )  # start page is no known blob
 
 
 def test_exact_line_table_start_matches_the_layout(tmp_path):
     path = _real_layout_file(tmp_path)
-    data = open(path, "rb").read()
+    data = Path(path).read_bytes()
     fields = header_fields(data[:256])
     start = exact_line_table_start(data, fields["lines_max"])
     lines = read_lines(path)
-    assert [l.offset for l in lines] == [start + i * 128 for i in range(len(SIMPLE_LINES))]
+    assert [l.offset for l in lines] == [
+        start + i * 128 for i in range(len(SIMPLE_LINES))
+    ]
     assert [l.index for l in lines] == list(range(len(SIMPLE_LINES)))
 
 
 def test_exact_line_table_start_declines_when_it_cannot_be_validated(tmp_path):
-    legacy = build_gdb_bytes(SIMPLE_CHANNELS, SIMPLE_LINES)   # no lines_max in the header
+    legacy = build_gdb_bytes(
+        SIMPLE_CHANNELS, SIMPLE_LINES
+    )  # no lines_max in the header
     assert exact_line_table_start(legacy, None) is None
     assert exact_line_table_start(legacy, 0) is None
     # a lines_max whose arithmetic lands before the header ends, or on no line record

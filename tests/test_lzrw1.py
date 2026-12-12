@@ -13,25 +13,24 @@ from __future__ import annotations
 import struct
 
 import pytest
-
-import pygdb.lzrw1 as lzrw1_module
-from pygdb.lzrw1 import (
-    CHUNK_MAGIC,
-    LZRW1DecodeError,
-    MARKER_COMPRESSED,
-    MARKER_STORED_RAW,
-    decode_speed_blob,
-    decode_speed_chunk,
-    find_speed_chunks,
-    lzrw1_decompress,
-    parse_chunk_header,
-)
-
 from helpers import (
     encode_lzrw1_literal,
     encode_lzrw1_literal_then_copy,
     pack_speed_chunk_wrapper,
     pack_speed_continuation_chunk,
+)
+
+import pygdb.lzrw1 as lzrw1_module
+from pygdb.lzrw1 import (
+    CHUNK_MAGIC,
+    MARKER_COMPRESSED,
+    MARKER_STORED_RAW,
+    LZRW1DecodeError,
+    decode_speed_blob,
+    decode_speed_chunk,
+    find_speed_chunks,
+    lzrw1_decompress,
+    parse_chunk_header,
 )
 
 
@@ -86,9 +85,12 @@ def test_lzrw1_decompress_multiple_groups(backend):
 
 # -- chunk-level parsing --------------------------------------------------------
 
+
 def test_parse_chunk_header_and_decode_compressed(backend):
     payload = encode_lzrw1_literal(struct.pack("<2i", 1, 2))
-    wrapper = pack_speed_chunk_wrapper(payload, decompressed_length=8, marker=MARKER_COMPRESSED)
+    wrapper = pack_speed_chunk_wrapper(
+        payload, decompressed_length=8, marker=MARKER_COMPRESSED
+    )
 
     chunk = parse_chunk_header(wrapper, 0)
     assert chunk.subtype == 1
@@ -102,7 +104,9 @@ def test_parse_chunk_header_and_decode_compressed(backend):
 
 def test_decode_stored_raw_chunk():
     payload = struct.pack("<2i", 3, 4)
-    wrapper = pack_speed_chunk_wrapper(payload, decompressed_length=len(payload), marker=MARKER_STORED_RAW)
+    wrapper = pack_speed_chunk_wrapper(
+        payload, decompressed_length=len(payload), marker=MARKER_STORED_RAW
+    )
 
     chunk = parse_chunk_header(wrapper, 0)
     assert chunk.is_stored_raw
@@ -112,7 +116,9 @@ def test_decode_stored_raw_chunk():
 
 def test_decode_speed_chunk_rejects_unrecognized_marker():
     payload = struct.pack("<2i", 1, 2)
-    wrapper = pack_speed_chunk_wrapper(payload, decompressed_length=len(payload), marker=0xDEADBEEF - 2**32)
+    wrapper = pack_speed_chunk_wrapper(
+        payload, decompressed_length=len(payload), marker=0xDEADBEEF - 2**32
+    )
     chunk = parse_chunk_header(wrapper, 0)
     with pytest.raises(LZRW1DecodeError):
         decode_speed_chunk(wrapper, chunk)
@@ -121,7 +127,9 @@ def test_decode_speed_chunk_rejects_unrecognized_marker():
 def test_decode_speed_chunk_rejects_wrong_subtype():
     payload = struct.pack("<2i", 1, 2)
     header = CHUNK_MAGIC + struct.pack("<ii", 2, 0)  # subtype=2 (Size, not Speed)
-    length_header = struct.pack("<iii", len(payload), 12 + len(payload), MARKER_STORED_RAW)
+    length_header = struct.pack(
+        "<iii", len(payload), 12 + len(payload), MARKER_STORED_RAW
+    )
     wrapper = header + length_header + payload
     chunk = parse_chunk_header(wrapper, 0)
     with pytest.raises(LZRW1DecodeError):
@@ -135,7 +143,9 @@ def test_parse_chunk_header_truncated_raises():
 
 def test_decode_stored_raw_truncated_payload_raises():
     payload = struct.pack("<2i", 3, 4)
-    wrapper = pack_speed_chunk_wrapper(payload, decompressed_length=len(payload), marker=MARKER_STORED_RAW)
+    wrapper = pack_speed_chunk_wrapper(
+        payload, decompressed_length=len(payload), marker=MARKER_STORED_RAW
+    )
     chunk = parse_chunk_header(wrapper, 0)
     with pytest.raises(LZRW1DecodeError):
         decode_speed_chunk(wrapper[:-2], chunk)  # cut off the last 2 payload bytes
@@ -144,8 +154,12 @@ def test_decode_stored_raw_truncated_payload_raises():
 def test_find_speed_chunks_scans_multiple_chunks():
     payload1 = struct.pack("<i", 111)
     payload2 = struct.pack("<i", 222)
-    wrapper1 = pack_speed_chunk_wrapper(payload1, decompressed_length=len(payload1), marker=MARKER_STORED_RAW)
-    wrapper2 = pack_speed_chunk_wrapper(payload2, decompressed_length=len(payload2), marker=MARKER_STORED_RAW)
+    wrapper1 = pack_speed_chunk_wrapper(
+        payload1, decompressed_length=len(payload1), marker=MARKER_STORED_RAW
+    )
+    wrapper2 = pack_speed_chunk_wrapper(
+        payload2, decompressed_length=len(payload2), marker=MARKER_STORED_RAW
+    )
     data = b"\x00" * 5 + wrapper1 + b"\x00" * 7 + wrapper2
 
     chunks = list(find_speed_chunks(data))
@@ -160,8 +174,8 @@ def test_find_speed_chunks_skips_size_mode_chunks():
     assert list(find_speed_chunks(data)) == []
 
 
-
 # -- multi-chunk blobs (docs/spec.md section 7.3) -------------------------------
+
 
 def _three_chunk_blob():
     """A first chunk (with magic) plus two bare continuation chunks, mixing
@@ -202,8 +216,12 @@ def test_decode_speed_blob_ignores_page_padding_after_the_last_chunk(backend):
     assert bytes(decode_speed_blob(padded, len(expected))) == expected
 
 
-@pytest.mark.parametrize("total", [0, -1, 3])  # no usable total, or smaller than chunk 1
-def test_decode_speed_blob_without_a_larger_total_decodes_only_the_first_chunk(backend, total):
+@pytest.mark.parametrize(
+    "total", [0, -1, 3]
+)  # no usable total, or smaller than chunk 1
+def test_decode_speed_blob_without_a_larger_total_decodes_only_the_first_chunk(
+    backend, total
+):
     data, expected = _three_chunk_blob()
     assert bytes(decode_speed_blob(data, total)) == expected[:32]
 
@@ -211,21 +229,27 @@ def test_decode_speed_blob_without_a_larger_total_decodes_only_the_first_chunk(b
 def test_decode_speed_blob_single_chunk_matches_decode_speed_chunk(backend):
     payload = struct.pack("<3d", 1.5, 2.5, 3.5)
     data = pack_speed_chunk_wrapper(payload, len(payload), MARKER_STORED_RAW)
-    assert decode_speed_blob(data, len(payload)) == decode_speed_chunk(data, parse_chunk_header(data, 0))
+    assert decode_speed_blob(data, len(payload)) == decode_speed_chunk(
+        data, parse_chunk_header(data, 0)
+    )
 
 
 def test_decode_speed_blob_truncated_chain_raises(backend):
     data, expected = _three_chunk_blob()
     with pytest.raises(LZRW1DecodeError):
         decode_speed_blob(data[:-20], len(expected))
-    with pytest.raises(LZRW1DecodeError):  # header promises far more than the data holds
+    with pytest.raises(
+        LZRW1DecodeError
+    ):  # header promises far more than the data holds
         decode_speed_blob(data, 10**9)
 
 
 def test_decode_speed_blob_chunks_overshooting_the_total_raises(backend):
     data, expected = _three_chunk_blob()
     with pytest.raises(LZRW1DecodeError):
-        decode_speed_blob(data, len(expected) - 8)  # lands mid-way through the last chunk
+        decode_speed_blob(
+            data, len(expected) - 8
+        )  # lands mid-way through the last chunk
 
 
 def test_decode_speed_blob_bad_continuation_chunk_raises(backend):
@@ -233,6 +257,8 @@ def test_decode_speed_blob_bad_continuation_chunk_raises(backend):
     bad_marker = pack_speed_continuation_chunk(struct.pack("<d", 2.0), 8, 0x1234)
     with pytest.raises(LZRW1DecodeError):
         decode_speed_blob(first + bad_marker, 16)
-    bad_length = struct.pack("<iii", 0, 12, MARKER_STORED_RAW)  # implausible decompressed_length
+    bad_length = struct.pack(
+        "<iii", 0, 12, MARKER_STORED_RAW
+    )  # implausible decompressed_length
     with pytest.raises(LZRW1DecodeError):
         decode_speed_blob(first + bad_length, 16)

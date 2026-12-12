@@ -28,6 +28,7 @@ from pygdb.lzrw1 import (
     CHUNK_MAGIC,
     DB_COMP_SIZE,
     DB_COMP_SPEED,
+    LZRW1DecodeError,
     _decode_speed_blob_py,
     _lzrw1_decompress_py,
     _native_ext,
@@ -67,7 +68,7 @@ def test_channel_settings_runs_cleanly_on_every_real_file(all_gdb_sample_paths):
     failures = []
     for path in all_gdb_sample_paths:
         try:
-            GDB(path).channel_settings
+            _ = GDB(path).channel_settings
         except Exception as e:  # noqa: BLE001 -- deliberately broad, this is a corpus sweep
             failures.append(f"{_basename(path)}: {e!r}")
     assert not failures, "\n".join(failures)
@@ -83,11 +84,17 @@ def test_channel_settings_matches_known_real_values(samples_dir):
     the label pinned on `base` belongs to `time`.
     """
     cases = {
-        "DB_Mag_1141.gdb": {("Line", "LABEL"): "Line number", ("Date", "UNITS"): "YYYYMMDD",
-                            ("Longitude", "LABEL"): "WGS84 Longitude"},
+        "DB_Mag_1141.gdb": {
+            ("Line", "LABEL"): "Line number",
+            ("Date", "UNITS"): "YYYYMMDD",
+            ("Longitude", "LABEL"): "WGS84 Longitude",
+        },
         "DB_EM_MountGordon_1003.gdb": {("FLIGHT", "LABEL"): "FLIGHT"},
     }
-    found = {os.path.basename(p): p for p in glob.glob(os.path.join(samples_dir, "**", "*.gdb"), recursive=True)}
+    found = {
+        os.path.basename(p): p
+        for p in glob.glob(os.path.join(samples_dir, "**", "*.gdb"), recursive=True)
+    }
     checked = 0
     for name, expected in cases.items():
         if name not in found:
@@ -151,7 +158,9 @@ def test_channel_settings_labels_name_their_own_channel(all_gdb_sample_paths):
     assert own / (own + other) >= 0.9
 
 
-def test_channel_makers_and_display_lists_run_cleanly_on_every_real_file(all_gdb_sample_paths):
+def test_channel_makers_and_display_lists_run_cleanly_on_every_real_file(
+    all_gdb_sample_paths,
+):
     """Corpus sweep for `find_channel_makers` / `find_display_lists`
     (docs/spec.md section 9): no exceptions, and every display-list entry
     carries a handle."""
@@ -159,7 +168,7 @@ def test_channel_makers_and_display_lists_run_cleanly_on_every_real_file(all_gdb
     for path in all_gdb_sample_paths:
         try:
             db = GDB(path)
-            db.channel_makers
+            _ = db.channel_makers
             for entries in db.display_lists:
                 assert all(isinstance(e.handle, int) for e in entries)
         except Exception as e:  # noqa: BLE001 -- deliberately broad, this is a corpus sweep
@@ -174,16 +183,23 @@ def test_channel_makers_and_display_lists_known_real_values(samples_dir):
     channels by their pre-rename labels (`Afghan_X` for `AfghanTM_X`).
     """
     checked = 0
-    ag = os.path.join(samples_dir, "GSQ_Data", "AG106386_Northern Georgetown_Conductivity.gdb")
+    ag = os.path.join(
+        samples_dir, "GSQ_Data", "AG106386_Northern Georgetown_Conductivity.gdb"
+    )
     if os.path.exists(ag):
         maker = GDB(ag).channel_makers["Date"]
         assert "MathExpressionBuilder" in maker.tool
-        assert maker.parameters["MATHEXPRESSIONBUILDER.CHANNELINPUTBOX"].startswith("C0 = date_year(C1)")
+        assert maker.parameters["MATHEXPRESSIONBUILDER.CHANNELINPUTBOX"].startswith(
+            "C0 = date_year(C1)"
+        )
         checked += 1
     kalay = os.path.join(samples_dir, "usgs_afghanistan_2011", "Kalay_nk.gdb")
     if os.path.exists(kalay):
         (entries,) = GDB(kalay).display_lists
-        assert [(e.label, e.channel) for e in entries][2:4] == [("Afghan_X", "AfghanTM_X"), ("Afghan_Y", "AfghanTM_Y")]
+        assert [(e.label, e.channel) for e in entries][2:4] == [
+            ("Afghan_X", "AfghanTM_X"),
+            ("Afghan_Y", "AfghanTM_Y"),
+        ]
         checked += 1
     if not checked:
         pytest.skip("neither known-value file present locally")
@@ -199,7 +215,7 @@ def test_projection_parameters_runs_cleanly_on_every_real_file(all_gdb_sample_pa
     failures = []
     for path in all_gdb_sample_paths:
         try:
-            GDB(path).projection_parameters
+            _ = GDB(path).projection_parameters
         except Exception as e:  # noqa: BLE001 -- deliberately broad, this is a corpus sweep
             failures.append(f"{_basename(path)}: {e!r}")
     assert not failures, "\n".join(failures)
@@ -213,7 +229,9 @@ def test_projection_parameters_matches_known_real_values(samples_dir):
     `.prj` sidecar exactly, digit for digit, independently of
     `find_projection_parameters`.
     """
-    path = os.path.join(samples_dir, "GSQ_Data", "AG106386_Northern Georgetown_Conductivity.gdb")
+    path = os.path.join(
+        samples_dir, "GSQ_Data", "AG106386_Northern Georgetown_Conductivity.gdb"
+    )
     if not os.path.exists(path):
         pytest.skip("AG106386_Northern Georgetown_Conductivity.gdb not present locally")
     params = GDB(path).projection_parameters["WGS 84 / UTM zone 54S"]
@@ -238,11 +256,20 @@ def test_projection_parameters_by_method_on_a_lambert_file(samples_dir):
         pytest.skip("afgrav.gdb not present locally")
     params = GDB(path).projection_parameters
     tm = params["WGS 84 / *tm_afghan"]
-    assert (tm.method_code, tm.latitude_of_origin, tm.central_meridian, tm.scale_factor) == (11, 34.0, 66.0, 0.9996)
+    assert (
+        tm.method_code,
+        tm.latitude_of_origin,
+        tm.central_meridian,
+        tm.scale_factor,
+    ) == (11, 34.0, 66.0, 0.9996)
     lcc = params["WGS 84 / *lcc_afghan"]
     assert lcc.method_code == 3
     assert (lcc.standard_parallel_1, lcc.standard_parallel_2) == (30.0, 38.0)
-    assert (lcc.latitude_of_origin, lcc.central_meridian, lcc.scale_factor) == (0.0, 66.0, None)
+    assert (lcc.latitude_of_origin, lcc.central_meridian, lcc.scale_factor) == (
+        0.0,
+        66.0,
+        None,
+    )
 
 
 def test_projection_parameters_polar_stereographic_and_second_lambert(samples_dir):
@@ -258,8 +285,16 @@ def test_projection_parameters_polar_stereographic_and_second_lambert(samples_di
         pytest.skip("Brunt_mag_2017.gdb not present locally")
     params = GDB(path).projection_parameters
     ps = params["WGS 84 / *bas_polar"]
-    assert (ps.method_code, ps.latitude_of_origin, ps.central_meridian) == (14, -71.0, 0.0)
-    assert (ps.scale_factor, ps.false_easting, ps.false_northing) == (0.994, 0.0, 2082760.109)
+    assert (ps.method_code, ps.latitude_of_origin, ps.central_meridian) == (
+        14,
+        -71.0,
+        0.0,
+    )
+    assert (ps.scale_factor, ps.false_easting, ps.false_northing) == (
+        0.994,
+        0.0,
+        2082760.109,
+    )
     lcc = params["WGS 84 / *Weddel_lamb"]
     assert lcc.method_code == 3
     assert (lcc.standard_parallel_1, lcc.standard_parallel_2) == (-82.0, -78.0)
@@ -277,17 +312,21 @@ def test_no_unseen_feature_notice_on_any_real_file(all_gdb_sample_paths):
     the baseline, rather than silencing this test.
     """
     from pygdb import GDBUnseenFeatureWarning
+
     noticed = []
     for path in all_gdb_sample_paths:
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
             db = GDB(path)
-            db.channels
-            db.lines
-            db.projection_parameters
-            db.channel_makers
-        noticed += [f"{_basename(path)}: {w.message}" for w in caught
-                    if w.category is GDBUnseenFeatureWarning]
+            _ = db.channels
+            _ = db.lines
+            _ = db.projection_parameters
+            _ = db.channel_makers
+        noticed += [
+            f"{_basename(path)}: {w.message}"
+            for w in caught
+            if w.category is GDBUnseenFeatureWarning
+        ]
     assert not noticed, "\n".join(noticed)
 
 
@@ -295,6 +334,7 @@ def test_unseen_feature_report_finds_nothing_on_any_real_file(all_gdb_sample_pat
     """The report runs the same checks as the notices, so it agrees: nothing
     unseen anywhere in the corpus, and the file is never named."""
     from pygdb import unseen_feature_report
+
     for path in all_gdb_sample_paths:
         text = unseen_feature_report(path)
         assert "No unseen features found in this file." in text, _basename(path)
@@ -310,14 +350,22 @@ def test_projection_text_agrees_with_binary_on_every_real_file(all_gdb_sample_pa
     known method code is named from one source or the other.
     """
     from pygdb.registry import find_projection_parameters
+
     mismatches, unnamed = [], []
     for path in all_gdb_sample_paths:
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
             params = find_projection_parameters(path)
-        mismatches += [f"{_basename(path)}: {w.message}" for w in caught if "_PJ_PROJECTION" in str(w.message)]
-        unnamed += [f"{_basename(path)}: {n}" for n, p in params.items()
-                    if p.method_code in (1, 3, 11, 14) and p.parameter_source is None]
+        mismatches += [
+            f"{_basename(path)}: {w.message}"
+            for w in caught
+            if "_PJ_PROJECTION" in str(w.message)
+        ]
+        unnamed += [
+            f"{_basename(path)}: {n}"
+            for n, p in params.items()
+            if p.method_code in (1, 3, 11, 14) and p.parameter_source is None
+        ]
     assert not mismatches, "\n".join(mismatches)
     assert not unnamed, "\n".join(unnamed)
 
@@ -329,14 +377,23 @@ def test_projection_datum_transform_matches_registry_text(samples_dir):
     multiplier, converts back to its registry text
     `-129.193,-41.212,130.73,0.246,0.374,0.329,-2.955...`.
     """
-    path = os.path.join(samples_dir, "GSQ_Data", "extracted", "mountgordon", "em001003",
-                        "DB_EM_MountGordon_1003.gdb")
+    path = os.path.join(
+        samples_dir,
+        "GSQ_Data",
+        "extracted",
+        "mountgordon",
+        "em001003",
+        "DB_EM_MountGordon_1003.gdb",
+    )
     if not os.path.exists(path):
         pytest.skip("DB_EM_MountGordon_1003.gdb not present locally")
-    transforms = {p.datum_transform_name: p.datum_transform_parameters
-                  for p in GDB(path).projection_parameters.values()}
+    transforms = {
+        p.datum_transform_name: p.datum_transform_parameters
+        for p in GDB(path).projection_parameters.values()
+    }
     assert transforms["AGD66 to WGS 84 (12)"] == pytest.approx(
-        (-129.193, -41.212, 130.73, 0.246, 0.374, 0.329, -2.955), abs=1e-6,
+        (-129.193, -41.212, 130.73, 0.246, 0.374, 0.329, -2.955),
+        abs=1e-6,
     )
 
 
@@ -357,15 +414,22 @@ def test_every_real_file_has_reg_or_ipj_content(all_gdb_sample_paths):
         symbols = read_blob_symbols(path) or {}
         if "__dbreg" not in symbols.values() and not GDB(path).coordinate_systems:
             empty.append(_basename(path))
-    assert not empty, f"expected REG/IPJ content in every real file, found none in: {empty}"
+    assert not empty, (
+        f"expected REG/IPJ content in every real file, found none in: {empty}"
+    )
 
 
-@pytest.mark.parametrize("relpath,expected_first_line,expected_line_count", [
-    ("usgs_mojave_2020/Magnetic_Data.gdb", "L1000", 631),
-    ("usgs_mojave_2020/Radiometric_Data.gdb", "L1000", 631),
-    ("geoh5_east_isa/East_Isa_VTEM_Inversion.gdb", "L1000", 258),
-])
-def test_known_line_table_ground_truth(samples_dir, relpath, expected_first_line, expected_line_count):
+@pytest.mark.parametrize(
+    "relpath,expected_first_line,expected_line_count",
+    [
+        ("usgs_mojave_2020/Magnetic_Data.gdb", "L1000", 631),
+        ("usgs_mojave_2020/Radiometric_Data.gdb", "L1000", 631),
+        ("geoh5_east_isa/East_Isa_VTEM_Inversion.gdb", "L1000", 258),
+    ],
+)
+def test_known_line_table_ground_truth(
+    samples_dir, relpath, expected_first_line, expected_line_count
+):
     path = os.path.join(samples_dir, relpath)
     if not os.path.exists(path):
         pytest.skip(f"{relpath} not present locally")
@@ -437,8 +501,15 @@ def test_ag106386_matches_published_ground_truth(samples_dir):
     symbol-table order decode to GA_project_number=5027,
     NRG_Job_Number=2347, and a real ascending Fiducial sequence.
     """
-    matches = [p for p in [os.path.join(samples_dir, "GSQ_Data",
-               "AG106386_Northern Georgetown_Conductivity.gdb")] if os.path.exists(p)]
+    matches = [
+        p
+        for p in [
+            os.path.join(
+                samples_dir, "GSQ_Data", "AG106386_Northern Georgetown_Conductivity.gdb"
+            )
+        ]
+        if os.path.exists(p)
+    ]
     if not matches:
         pytest.skip("AG106386_Northern Georgetown_Conductivity.gdb not present locally")
     db = GDB(matches[0])
@@ -446,7 +517,9 @@ def test_ag106386_matches_published_ground_truth(samples_dir):
     assert db.read(line0, "GA_project_number")[0] == 5027
     assert db.read(line0, "NRG_Job_Number")[0] == 2347
     fiducial = db.read(line0, "Fiducial")
-    npt.assert_array_equal(fiducial, sorted(fiducial))  # a real ascending fiducial sequence
+    npt.assert_array_equal(
+        fiducial, sorted(fiducial)
+    )  # a real ascending fiducial sequence
     assert any("WGS 84 / UTM zone 54S" in n for n in db.coordinate_systems)
 
 
@@ -461,8 +534,14 @@ def test_every_line_names_channel_matches_its_own_line_name(samples_dir):
     """
     candidates = {
         "usgs_mojave_2020/Magnetic_Data.gdb": ("line", lambda v: str(v).strip()),
-        "GSQ_Data/extracted/rm001141/DB_Mag_1141.gdb": ("Line", lambda v: str(v).lstrip("L")),
-        "GSQ_Data/extracted/rm001141/DB_Rad_1141.gdb": ("Line", lambda v: str(v).lstrip("L")),
+        "GSQ_Data/extracted/rm001141/DB_Mag_1141.gdb": (
+            "Line",
+            lambda v: str(v).lstrip("L"),
+        ),
+        "GSQ_Data/extracted/rm001141/DB_Rad_1141.gdb": (
+            "Line",
+            lambda v: str(v).lstrip("L"),
+        ),
     }
     checked_any = False
     for relpath, (chan_name, transform) in candidates.items():
@@ -481,7 +560,9 @@ def test_every_line_names_channel_matches_its_own_line_name(samples_dir):
                 f"{relpath}: line {line.name!r} decoded {chan_name}={values[0]!r}"
             )
     if not checked_any:
-        pytest.skip("none of the line-name cross-check candidate files are present locally")
+        pytest.skip(
+            "none of the line-name cross-check candidate files are present locally"
+        )
 
 
 def test_lzrw1_backends_agree_on_every_real_compressed_chunk(all_gdb_sample_paths):
@@ -531,13 +612,17 @@ def test_lzrw1_backends_agree_on_every_real_compressed_chunk(all_gdb_sample_path
                     continue
                 try:
                     chunk = parse_chunk_header(raw_span, 0)
-                except Exception:
+                except LZRW1DecodeError:
                     continue
                 if not chunk.is_compressed:
                     continue  # stored-raw -- not a decompression, nothing to cross-check
-                py_out = _lzrw1_decompress_py(raw_span, chunk.payload_offset, chunk.decompressed_length)
+                py_out = _lzrw1_decompress_py(
+                    raw_span, chunk.payload_offset, chunk.decompressed_length
+                )
                 native_out = bytes(
-                    _native_ext.lzrw1_decompress(raw_span, chunk.payload_offset, chunk.decompressed_length)
+                    _native_ext.lzrw1_decompress(
+                        raw_span, chunk.payload_offset, chunk.decompressed_length
+                    )
                 )
                 assert native_out == py_out, (
                     f"{os.path.basename(path)}: blob_index={blob.blob_index} backend mismatch"
@@ -572,10 +657,18 @@ def test_speed_blobs_decode_to_the_size_their_header_declares(all_gdb_sample_pat
             for blob in iter_blobs(path):
                 f.seek(blob.offset)
                 header = f.read(COMPRESSED_BLOB_HEADER_SIZE)
-                raw_span = f.read(blob.n_pages * page_size - COMPRESSED_BLOB_HEADER_SIZE)
-                if len(header) < COMPRESSED_BLOB_HEADER_SIZE or raw_span[:8] != CHUNK_MAGIC:
+                raw_span = f.read(
+                    blob.n_pages * page_size - COMPRESSED_BLOB_HEADER_SIZE
+                )
+                if (
+                    len(header) < COMPRESSED_BLOB_HEADER_SIZE
+                    or raw_span[:8] != CHUNK_MAGIC
+                ):
                     continue  # bare blob, not a chunk chain at all
-                if len(raw_span) < 28 or struct.unpack_from("<i", raw_span, 8)[0] != DB_COMP_SPEED:
+                if (
+                    len(raw_span) < 28
+                    or struct.unpack_from("<i", raw_span, 8)[0] != DB_COMP_SPEED
+                ):
                     continue
                 total = struct.unpack_from("<i", header, 24)[0]
                 if total <= 0:
@@ -589,14 +682,18 @@ def test_speed_blobs_decode_to_the_size_their_header_declares(all_gdb_sample_pat
                 if parse_chunk_header(raw_span, 0).decompressed_length < total:
                     n_multi += 1
                     if _native_ext is not None and n_cross_checked < 25:
-                        assert bytes(out) == bytes(_decode_speed_blob_py(raw_span, total)), (
+                        assert bytes(out) == bytes(
+                            _decode_speed_blob_py(raw_span, total)
+                        ), (
                             f"{os.path.basename(path)}: blob_index={blob.blob_index} backend mismatch"
                         )
                         n_cross_checked += 1
 
     if n_blobs == 0:
         pytest.skip("no DB_COMP_SPEED chunk chains found in the local corpus")
-    assert n_multi > 0, "expected at least one multi-chunk blob in the corpus this regression covers"
+    assert n_multi > 0, (
+        "expected at least one multi-chunk blob in the corpus this regression covers"
+    )
 
 
 def test_zlib_backends_agree_on_every_real_compressed_chunk(all_gdb_sample_paths):
@@ -659,10 +756,14 @@ def test_zlib_backends_agree_on_every_real_compressed_chunk(all_gdb_sample_paths
                 n_checked += 1
 
     if n_checked == 0:
-        pytest.skip("no genuinely DB_COMP_SIZE-compressed chunks found in the local corpus")
+        pytest.skip(
+            "no genuinely DB_COMP_SIZE-compressed chunks found in the local corpus"
+        )
 
 
-def test_string_decode_backends_agree_on_every_real_string_channel(all_gdb_sample_paths):
+def test_string_decode_backends_agree_on_every_real_string_channel(
+    all_gdb_sample_paths,
+):
     """
     Cross-checks pygdb._native's `decode_fixed_width_strings_ucs4`
     against the pure-Python reference on every real string-typed channel
@@ -699,10 +800,14 @@ def test_string_decode_backends_agree_on_every_real_string_channel(all_gdb_sampl
                 n = len(raw) // width
                 if n == 0:
                     continue
-                max_len, ucs4 = gdb_reader_native_ext.decode_fixed_width_strings_ucs4(raw, width, n)
+                max_len, ucs4 = gdb_reader_native_ext.decode_fixed_width_strings_ucs4(
+                    raw, width, n
+                )
                 native_out = list(np.frombuffer(ucs4, dtype=f"<U{max_len}"))
                 py_out = [
-                    raw[i * width:(i + 1) * width].split(b"\x00")[0].decode("ascii", errors="replace")
+                    raw[i * width : (i + 1) * width]
+                    .split(b"\x00")[0]
+                    .decode("ascii", errors="replace")
                     for i in range(n)
                 ]
                 assert native_out == py_out, (
@@ -725,8 +830,12 @@ def test_grd_compressed_matches_uncompressed_twin(samples_dir):
     multi-block compressed data -- not just the small synthetic
     fixtures in test_grd_reader.py.
     """
-    compressed_path = os.path.join(samples_dir, "loop3d_grd_test", "test_compressed.grd")
-    uncompressed_path = os.path.join(samples_dir, "loop3d_grd_test", "test_uncompressed.grd")
+    compressed_path = os.path.join(
+        samples_dir, "loop3d_grd_test", "test_compressed.grd"
+    )
+    uncompressed_path = os.path.join(
+        samples_dir, "loop3d_grd_test", "test_uncompressed.grd"
+    )
     if not (os.path.exists(compressed_path) and os.path.exists(uncompressed_path)):
         pytest.skip("loop3d_grd_test/ pair not present locally")
 
@@ -738,7 +847,9 @@ def test_grd_compressed_matches_uncompressed_twin(samples_dir):
     assert list(values_c) == list(values_u)
 
 
-def test_exact_line_table_matches_the_heuristic_plus_calibration_on_every_real_file(all_gdb_sample_paths):
+def test_exact_line_table_matches_the_heuristic_plus_calibration_on_every_real_file(
+    all_gdb_sample_paths,
+):
     """
     The exact position (`channel table - 24 - lines_max * 128`) must agree
     with what the older heuristic + blob-chain calibration produced: every
@@ -751,7 +862,9 @@ def test_exact_line_table_matches_the_heuristic_plus_calibration_on_every_real_f
         lines, exact = _read_lines(path)
         assert exact, f"{_basename(path)}: exact line-table position was not used"
         db = GDB(path)
-        assert [(l.name, l.index) for l in db.lines] == [(l.name, l.index) for l in lines]
+        assert [(l.name, l.index) for l in db.lines] == [
+            (l.name, l.index) for l in lines
+        ]
 
 
 def _unlisted_blobs_are_freed(path):
@@ -774,9 +887,13 @@ def _unlisted_blobs_are_freed(path):
     live = {w & 0x0FFFFFFF for w, _n in words[:free_start] if w >> 28 in (0x8, 0xC)}
     free = {w & 0x0FFFFFFF for w, _n in words[free_start:] if w >> 28 in (0x8, 0xC)}
     first = struct.unpack_from("<i", header, 108)[0] * page_size
-    orphans = [b for b in iter_blobs(path) if (b.offset - first) // page_size not in live]
+    orphans = [
+        b for b in iter_blobs(path) if (b.offset - first) // page_size not in live
+    ]
     listed = [b for b in orphans if (b.offset - first) // page_size in free]
-    unlisted_pages = sum(b.n_pages for b in orphans if (b.offset - first) // page_size not in free)
+    unlisted_pages = sum(
+        b.n_pages for b in orphans if (b.offset - first) // page_size not in free
+    )
     return len(orphans), len(listed), unlisted_pages, word116
 
 
@@ -799,7 +916,9 @@ def _was_resized(path):
     return False
 
 
-def test_blob_directory_lists_every_real_blob_except_known_unlisted_channels(all_gdb_sample_paths):
+def test_blob_directory_lists_every_real_blob_except_known_unlisted_channels(
+    all_gdb_sample_paths,
+):
     """
     Where a file has a blob directory, every entry that exists passes the
     strict check and no duplicated pair is left unresolved. Blobs the
@@ -817,12 +936,24 @@ def test_blob_directory_lists_every_real_blob_except_known_unlisted_channels(all
             warnings.simplefilter("always")
             db = GDB(path)
             db._ensure_blob_index()
-        messages = [str(w.message) for w in caught if issubclass(w.category, GDBParseWarning)]
-        assert not any("does not point at a blob" in m for m in messages), f"{_basename(path)}: {messages}"
-        assert not any("no blob directory" in m for m in messages), f"{_basename(path)}: {messages}"
-        skipped = [m for m in messages if "(line, channel) blob(s)" in m and "skipped" in m]
+        messages = [
+            str(w.message) for w in caught if issubclass(w.category, GDBParseWarning)
+        ]
+        assert not any("does not point at a blob" in m for m in messages), (
+            f"{_basename(path)}: {messages}"
+        )
+        assert not any("no blob directory" in m for m in messages), (
+            f"{_basename(path)}: {messages}"
+        )
+        skipped = [
+            m for m in messages if "(line, channel) blob(s)" in m and "skipped" in m
+        ]
         if _basename(path) == "SAMAGEM_CDI.gdb":
-            assert len(skipped) == 1 and "'CVG_GSCLevel' (291)" in skipped[0] and "'mag_gsclevel' (291)" in skipped[0]
+            assert (
+                len(skipped) == 1
+                and "'CVG_GSCLevel' (291)" in skipped[0]
+                and "'mag_gsclevel' (291)" in skipped[0]
+            )
         if skipped and not _was_resized(path):
             orphans, listed, unlisted_pages, word116 = _unlisted_blobs_are_freed(path)
             assert listed == orphans or unlisted_pages == word116, (
@@ -831,7 +962,9 @@ def test_blob_directory_lists_every_real_blob_except_known_unlisted_channels(all
             )
 
 
-def test_header_word_116_counts_orphans_missing_from_the_free_list(all_gdb_sample_paths):
+def test_header_word_116_counts_orphans_missing_from_the_free_list(
+    all_gdb_sample_paths,
+):
     """
     Regression for docs/spec.md section 2 (word 116, `DB_INFO_LOST_SIZE`):
     exact on every corpus file that was not resized, including five with a
@@ -846,7 +979,9 @@ def test_header_word_116_counts_orphans_missing_from_the_free_list(all_gdb_sampl
             resized.append(_basename(path))
             continue
         _orphans, _listed, unlisted_pages, word116 = _unlisted_blobs_are_freed(path)
-        assert unlisted_pages == word116, f"{_basename(path)}: {unlisted_pages} vs {word116}"
+        assert unlisted_pages == word116, (
+            f"{_basename(path)}: {unlisted_pages} vs {word116}"
+        )
     assert set(resized) <= {"GP_Master_Gravity_11082023.gdb"}, resized
 
 
@@ -860,7 +995,9 @@ def test_a_file_with_non_blob_pages_in_the_blob_region_reads(samples_dir):
     """
     import warnings
 
-    path = os.path.join(samples_dir, "openei_bridge_2024", "GP_Master_Gravity_11082023.gdb")
+    path = os.path.join(
+        samples_dir, "openei_bridge_2024", "GP_Master_Gravity_11082023.gdb"
+    )
     if not os.path.exists(path):
         pytest.skip("GP_Master_Gravity_11082023.gdb not present locally")
     with warnings.catch_warnings(record=True) as caught:
@@ -894,13 +1031,17 @@ def test_fiducial_pair_decodes_on_every_modern_data_blob(all_gdb_sample_paths):
         for blob in blobs:
             modern = blob.reserved_200 == 202 or (
                 blob.reserved_200 == 200
-                and (blob.gs_type_code in GS_TYPE_NAMES or -256 <= blob.gs_type_code < 0)
+                and (
+                    blob.gs_type_code in GS_TYPE_NAMES or -256 <= blob.gs_type_code < 0
+                )
             )
             # An empty plain blob (row_count 0) holds the dummy pair (-1e32,
             # -1e32), which correctly reads as None. (A compressed blob's
             # row_count field is the increment's low half, so it can't be used.)
             empty = blob.reserved_200 == 200 and blob.row_count == 0
             if modern and not empty and blob.fid_start is None:
-                failures.append(f"{_basename(path)}: blob_index {blob.blob_index} "
-                                f"(class {blob.reserved_200}) has no usable fiducial pair")
+                failures.append(
+                    f"{_basename(path)}: blob_index {blob.blob_index} "
+                    f"(class {blob.reserved_200}) has no usable fiducial pair"
+                )
     assert not failures, "\n".join(failures[:20])

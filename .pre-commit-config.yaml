@@ -1,6 +1,8 @@
-# Checks only, nothing that rewrites files: the docs, the spec and the
-# provenance notes have deliberate trailing spaces and mixed line endings,
-# so whitespace fixers would churn them. pre-commit.ci runs this on PRs.
+# The hooks from pre-commit-hooks only check, nothing there rewrites files:
+# the docs, the spec and the provenance notes have deliberate trailing
+# spaces, so whitespace fixers would churn them. ruff-format does rewrite
+# Python files when run locally. pre-commit.ci runs this on PRs and only
+# reports (see `ci` below).
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
@@ -10,3 +12,40 @@ repos:
       - id: check-merge-conflict
       - id: check-case-conflict
       - id: check-added-large-files
+      - id: mixed-line-ending
+        args: [--fix=no]
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.7
+    hooks:
+      # Python files only: by default the hooks also reach into the code blocks of
+      # Markdown files, which would reflow the aligned snippets in the README and docs.
+      - id: ruff-check
+        types_or: [python, pyi]
+      - id: ruff-format
+        types_or: [python, pyi]
+
+  # The Rust checks need cargo, rustfmt and clippy on your PATH. pyo3's build
+  # script also looks for a Python (it only reads its version, nothing is
+  # installed), and you can point it at one with PYO3_PYTHON.
+  - repo: local
+    hooks:
+      - id: cargo-fmt
+        name: cargo fmt --check
+        entry: cargo fmt --manifest-path rust/Cargo.toml -- --check
+        language: system
+        files: ^rust/
+        pass_filenames: false
+      - id: cargo-clippy
+        name: cargo clippy
+        entry: cargo clippy --manifest-path rust/Cargo.toml --all-targets -- -D warnings
+        language: system
+        files: ^rust/
+        pass_filenames: false
+
+# Report on PRs instead of pushing fix commits onto contributors' branches.
+# pre-commit.ci has no Rust toolchain, so the cargo hooks run locally and in
+# .github/workflows/lint.yml instead.
+ci:
+  autofix_prs: false
+  skip: [cargo-fmt, cargo-clippy]

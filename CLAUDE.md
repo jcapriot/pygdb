@@ -61,6 +61,12 @@ mutable slice from a Python object and using it across a released
 GIL), that path is closed off here; find or accept the safe
 alternative instead, even at a measured performance cost.
 
+This is enforced by the compiler: `rust/Cargo.toml` sets
+`unsafe_code = "forbid"`, which a local `#[allow(unsafe_code)]` can't
+override, so an `unsafe` block fails `cargo clippy` (and the `cargo-clippy`
+pre-commit hook and `lint.yml`'s Rust job) rather than relying on review
+to catch it. Don't loosen that lint to get a change through.
+
 Optimizations that were tried and rejected after benchmarking (a
 parallel batch decoder, a memory-mapped-file I/O path, literal-run
 batching, and others) are recorded in `rust/src/lib.rs`'s module doc

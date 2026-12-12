@@ -1,0 +1,3 @@
+# Store and check out text files with LF on every platform, whatever a
+# contributor's core.autocrlf is. (The index was already all LF.)
+* text=auto eol=lf

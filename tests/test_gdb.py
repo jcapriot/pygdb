@@ -9,13 +9,17 @@ import struct
 import numpy as np
 import numpy.testing as npt
 import pytest
+from helpers import (
+    BLOB_MAGIC,
+    ChannelSpec,
+    LineSpec,
+    build_gdb_bytes,
+    build_real_layout_gdb_bytes,
+    pack_line_record,
+    pack_plain_blob,
+)
 
 from pygdb import GDB
-
-from helpers import (
-    BLOB_MAGIC, ChannelSpec, LineSpec, build_gdb_bytes, build_real_layout_gdb_bytes,
-    pack_line_record, pack_plain_blob,
-)
 
 CHANNELS = [
     ChannelSpec("Fiducial", dtype_code=3),
@@ -23,16 +27,22 @@ CHANNELS = [
     ChannelSpec("Depths", dtype_code=5, array_width=3),
 ]
 LINES = [
-    LineSpec("L100", data={
-        "Fiducial": [1, 2, 3],
-        "Easting": [100.0, 100.5, 101.0],
-        "Depths": [0.0, 1.5, 3.0, 4.5, 6.0, 7.5, 9.0, 10.5, 12.0],
-    }),
-    LineSpec("L200", data={
-        "Fiducial": [10, 11],
-        "Easting": [200.0, 200.5],
-        # no Depths on this line
-    }),
+    LineSpec(
+        "L100",
+        data={
+            "Fiducial": [1, 2, 3],
+            "Easting": [100.0, 100.5, 101.0],
+            "Depths": [0.0, 1.5, 3.0, 4.5, 6.0, 7.5, 9.0, 10.5, 12.0],
+        },
+    ),
+    LineSpec(
+        "L200",
+        data={
+            "Fiducial": [10, 11],
+            "Easting": [200.0, 200.5],
+            # no Depths on this line
+        },
+    ),
 ]
 
 
@@ -115,7 +125,7 @@ def _reg_flat_kv_blob(blob_index: int, key: str, value: str, page_size: int) -> 
     blob[44:48] = b"REG\x00"
     struct.pack_into("<i", blob, 124, 1)  # the entry count
     slot = key.encode("ascii") + b"\x00" + value.encode("ascii") + b"\x00"
-    blob[128:128 + len(slot)] = slot
+    blob[128 : 128 + len(slot)] = slot
     return bytes(blob)
 
 
@@ -126,7 +136,10 @@ def test_gdb_channel_settings_reflects_real_registry_content_and_is_cached(tmp_p
     data_slots = lines_max * len(CHANNELS)
     easting_handle = blobs_max + lines_max + 1  # channel slot 1 = Easting
     data = build_real_layout_gdb_bytes(
-        CHANNELS, LINES, page_size=page_size, blobs_max=blobs_max,
+        CHANNELS,
+        LINES,
+        page_size=page_size,
+        blobs_max=blobs_max,
         blob_symbols={0: f"__{easting_handle}"},
         admin_blobs=[_reg_flat_kv_blob(data_slots + 0, "UNITS", "m", page_size)],
     )
@@ -155,18 +168,32 @@ def _inject_ipj_blob(data: bytes, blob_index: int, page_size: int) -> bytes:
     struct.pack_into("<i", blob, 12, blob_index)
     blob[44:48] = b"IPJ\x00"
     marker = b" JPI" + (1).to_bytes(4, "little") + b"WGS 84 / UTM zone 54S\x00"
-    blob[96:96 + len(marker)] = marker
+    blob[96 : 96 + len(marker)] = marker
     blob[180:187] = b"WGS 84\x00"
     blob[244:251] = b"WGS 84\x00"
     struct.pack_into("<d", blob, 308, 6378137.0)
     struct.pack_into("<d", blob, 316, 0.0818191908426215)
     struct.pack_into("<i", blob, 168, 11)  # Transverse Mercator
     # parameter slots 0..7: latitude of origin, central meridian, -, -, scale, FE, FN, -
-    struct.pack_into("<8d", blob, 588, 0.0, 141.0, -1.0e32, -1.0e32, 0.9996, 500000.0, 10000000.0, -1.0e32)
+    struct.pack_into(
+        "<8d",
+        blob,
+        588,
+        0.0,
+        141.0,
+        -1.0e32,
+        -1.0e32,
+        0.9996,
+        500000.0,
+        10000000.0,
+        -1.0e32,
+    )
     return bytes(data) + bytes(blob)
 
 
-def test_gdb_projection_parameters_reflects_real_registry_content_and_is_cached(tmp_path):
+def test_gdb_projection_parameters_reflects_real_registry_content_and_is_cached(
+    tmp_path,
+):
     page_size = 1024
     data = build_gdb_bytes(CHANNELS, LINES, page_size=page_size)
     data = _inject_ipj_blob(data, 50 * len(CHANNELS), page_size)
@@ -193,12 +220,14 @@ def test_gdb_read_array_channel_returns_2d(db):
     values = db.read("L100", "Depths")
     assert values.shape == (3, 3)
     npt.assert_array_equal(
-        values, [[0.0, 1.5, 3.0], [4.5, 6.0, 7.5], [9.0, 10.5, 12.0]],
+        values,
+        [[0.0, 1.5, 3.0], [4.5, 6.0, 7.5], [9.0, 10.5, 12.0]],
     )
 
 
 def test_gdb_read_missing_pair_warns_and_returns_empty(db):
     from pygdb import GDBParseWarning
+
     with pytest.warns(GDBParseWarning):
         values = db.read("L200", "Depths")
     npt.assert_array_equal(values, [])
@@ -221,6 +250,7 @@ def test_gdb_accepts_record_objects_not_just_names(db):
 
 
 # -- the line-table off-by-one calibration regression test ---------------------
+
 
 def test_gdb_calibrates_line_indices_around_a_phantom_first_slot(tmp_path):
     """
@@ -294,6 +324,7 @@ def test_gdb_calibration_does_not_shift_indices_on_a_tied_score(tmp_path):
 
 # -- duplicate-channel-name disambiguation regression tests -------------------
 
+
 def test_gdb_channel_raises_on_duplicate_name(tmp_path):
     """
     Regression test for a real bug found on a real sample (GSQ
@@ -332,8 +363,8 @@ def test_gdb_read_disambiguates_duplicate_channel_name_using_line_data(tmp_path)
     """
     channels = [
         ChannelSpec("Fiducial", dtype_code=3),
-        ChannelSpec("Dup", dtype_code=5),   # index 1 -- stays empty
-        ChannelSpec("Dup", dtype_code=5),   # index 2 -- gets the real data
+        ChannelSpec("Dup", dtype_code=5),  # index 1 -- stays empty
+        ChannelSpec("Dup", dtype_code=5),  # index 2 -- gets the real data
     ]
     lines = [LineSpec("L100", data={"Fiducial": [1, 2]})]
     page_size = 64
@@ -403,12 +434,12 @@ def test_gdb_occurrence_tuple_disambiguates_lines_and_channels(tmp_path):
     """
     channels = [
         ChannelSpec("Fiducial", dtype_code=3),
-        ChannelSpec("Dup", dtype_code=5),   # occurrence 0 -- stays empty
-        ChannelSpec("Dup", dtype_code=5),   # occurrence 1 -- gets data
+        ChannelSpec("Dup", dtype_code=5),  # occurrence 0 -- stays empty
+        ChannelSpec("Dup", dtype_code=5),  # occurrence 1 -- gets data
     ]
     lines = [
-        LineSpec("DupLine", data={"Fiducial": [1, 2]}),   # occurrence 0
-        LineSpec("DupLine", data={"Fiducial": [3, 4]}),   # occurrence 1
+        LineSpec("DupLine", data={"Fiducial": [1, 2]}),  # occurrence 0
+        LineSpec("DupLine", data={"Fiducial": [3, 4]}),  # occurrence 1
     ]
     page_size = 64
     base = bytearray(build_gdb_bytes(channels, lines, page_size=page_size))
@@ -466,6 +497,7 @@ def test_gdb_iter_line_yields_both_entries_for_duplicate_channel_names(tmp_path)
 
 # -- to_xarray() ---------------------------------------------------------------
 
+
 def test_gdb_to_xarray_scalar_and_array_channels(db):
     ds = db.to_xarray("L100")
     assert set(ds.data_vars) == {"Fiducial", "Easting", "Depths"}
@@ -477,7 +509,8 @@ def test_gdb_to_xarray_scalar_and_array_channels(db):
     assert ds["Depths"].dims == ("station", "Depths_bin")
     assert ds["Depths"].shape == (3, 3)
     npt.assert_array_equal(
-        ds["Depths"].values, [[0.0, 1.5, 3.0], [4.5, 6.0, 7.5], [9.0, 10.5, 12.0]],
+        ds["Depths"].values,
+        [[0.0, 1.5, 3.0], [4.5, 6.0, 7.5], [9.0, 10.5, 12.0]],
     )
 
     assert ds.attrs["line_name"] == "L100"
@@ -505,11 +538,16 @@ def test_gdb_to_xarray_different_width_array_channels_get_separate_dimensions(tm
         ChannelSpec("Depths", dtype_code=5, array_width=3),
         ChannelSpec("Gates", dtype_code=5, array_width=2),
     ]
-    lines = [LineSpec("L100", data={
-        "Fiducial": [1, 2],
-        "Depths": [0.0, 1.5, 3.0, 4.5, 6.0, 7.5],   # 2 rows x 3
-        "Gates": [10.0, 20.0, 30.0, 40.0],           # 2 rows x 2
-    })]
+    lines = [
+        LineSpec(
+            "L100",
+            data={
+                "Fiducial": [1, 2],
+                "Depths": [0.0, 1.5, 3.0, 4.5, 6.0, 7.5],  # 2 rows x 3
+                "Gates": [10.0, 20.0, 30.0, 40.0],  # 2 rows x 2
+            },
+        )
+    ]
     path = tmp_path / "multi_array.gdb"
     path.write_bytes(build_gdb_bytes(channels, lines))
     db = GDB(str(path))
@@ -553,7 +591,9 @@ def test_gdb_to_xarray_disambiguates_duplicate_channel_names(tmp_path):
     assert db.channel(("Dup", 1)).name == "Dup"
 
 
-def test_gdb_to_xarray_disambiguates_file_wide_even_if_only_one_occurrence_has_data(tmp_path):
+def test_gdb_to_xarray_disambiguates_file_wide_even_if_only_one_occurrence_has_data(
+    tmp_path,
+):
     """
     Regression test: `_disambiguate_names` resolves a channel's
     variable name from the file's *whole* channel table, not from which
@@ -579,7 +619,9 @@ def test_gdb_to_xarray_disambiguates_file_wide_even_if_only_one_occurrence_has_d
     page_size = 64
     data = build_gdb_bytes(channels, lines, page_size=page_size)
     dup_occurrence_1_blob_index = 0 * len(channels) + 2  # line 0, chan_index 2
-    data += pack_plain_blob(dup_occurrence_1_blob_index, [30.0, 40.0], dtype_code=5, page_size=page_size)
+    data += pack_plain_blob(
+        dup_occurrence_1_blob_index, [30.0, 40.0], dtype_code=5, page_size=page_size
+    )
     path = tmp_path / "dup_only_second_populated.gdb"
     path.write_bytes(data)
     db = GDB(str(path))
@@ -608,10 +650,15 @@ def test_gdb_to_xarray_row_count_mismatch_gets_its_own_dimension(tmp_path):
         ChannelSpec("Fiducial", dtype_code=3),
         ChannelSpec("Short", dtype_code=5),
     ]
-    lines = [LineSpec("L100", data={
-        "Fiducial": [1, 2, 3],
-        "Short": [10.0, 20.0],  # one row short of Fiducial's 3
-    })]
+    lines = [
+        LineSpec(
+            "L100",
+            data={
+                "Fiducial": [1, 2, 3],
+                "Short": [10.0, 20.0],  # one row short of Fiducial's 3
+            },
+        )
+    ]
     path = tmp_path / "mismatch.gdb"
     path.write_bytes(build_gdb_bytes(channels, lines))
     db = GDB(str(path))
@@ -649,7 +696,8 @@ def test_gdb_to_xarray_whole_file_scalar_and_array_channels(db):
     l100 = ds.sel(line="L100")
     npt.assert_array_equal(l100["Fiducial"].values, [1, 2, 3])
     npt.assert_array_equal(
-        l100["Depths"].values, [[0.0, 1.5, 3.0], [4.5, 6.0, 7.5], [9.0, 10.5, 12.0]],
+        l100["Depths"].values,
+        [[0.0, 1.5, 3.0], [4.5, 6.0, 7.5], [9.0, 10.5, 12.0]],
     )
 
     # L200 has only 2 rows and no Depths at all -- both gaps filled per
@@ -665,7 +713,9 @@ def test_gdb_to_xarray_whole_file_scalar_and_array_channels(db):
     assert ds["Depths"].attrs["_FillValue"] == -1.0e32
 
 
-def test_gdb_to_xarray_whole_file_integer_channel_missing_on_one_line_uses_dummy_value(tmp_path):
+def test_gdb_to_xarray_whole_file_integer_channel_missing_on_one_line_uses_dummy_value(
+    tmp_path,
+):
     channels = [
         ChannelSpec("Fiducial", dtype_code=3),
         ChannelSpec("Count", dtype_code=3),  # GS_LONG
@@ -681,16 +731,22 @@ def test_gdb_to_xarray_whole_file_integer_channel_missing_on_one_line_uses_dummy
     ds = db.to_xarray()
     assert ds["Count"].attrs["_FillValue"] == -2147483647
     npt.assert_array_equal(ds.sel(line="L100")["Count"].values, [5, 6])
-    npt.assert_array_equal(ds.sel(line="L200")["Count"].values, [-2147483647, -2147483647])
+    npt.assert_array_equal(
+        ds.sel(line="L200")["Count"].values, [-2147483647, -2147483647]
+    )
 
 
-def test_gdb_to_xarray_whole_file_string_channel_missing_on_one_line_uses_empty_fill(tmp_path):
+def test_gdb_to_xarray_whole_file_string_channel_missing_on_one_line_uses_empty_fill(
+    tmp_path,
+):
     channels = [
         ChannelSpec("Fiducial", dtype_code=3),
         ChannelSpec("Name", dtype_code=-8, string_width=8),
     ]
     lines = [
-        LineSpec("L100", data={"Fiducial": [1, 2], "Name": ["ab", "wxyz"]}),  # max_len=4
+        LineSpec(
+            "L100", data={"Fiducial": [1, 2], "Name": ["ab", "wxyz"]}
+        ),  # max_len=4
         LineSpec("L200", data={"Fiducial": [10, 11]}),  # no Name at all
     ]
     path = tmp_path / "str_missing.gdb"
@@ -707,7 +763,9 @@ def test_gdb_to_xarray_whole_file_string_channel_missing_on_one_line_uses_empty_
     npt.assert_array_equal(ds.sel(line="L200")["Name"].values, ["", ""])
 
 
-def test_gdb_to_xarray_whole_file_row_count_mismatch_within_line_is_filled_not_dimensioned(tmp_path):
+def test_gdb_to_xarray_whole_file_row_count_mismatch_within_line_is_filled_not_dimensioned(
+    tmp_path,
+):
     """
     Unlike single-line mode's `_station`-dimension escape hatch, a
     genuine row-count mismatch *within* one line in whole-file mode is
@@ -721,10 +779,15 @@ def test_gdb_to_xarray_whole_file_row_count_mismatch_within_line_is_filled_not_d
         ChannelSpec("Fiducial", dtype_code=3),
         ChannelSpec("Short", dtype_code=5),
     ]
-    lines = [LineSpec("L100", data={
-        "Fiducial": [1, 2, 3],
-        "Short": [10.0, 20.0],  # one row short of Fiducial's 3
-    })]
+    lines = [
+        LineSpec(
+            "L100",
+            data={
+                "Fiducial": [1, 2, 3],
+                "Short": [10.0, 20.0],  # one row short of Fiducial's 3
+            },
+        )
+    ]
     path = tmp_path / "mismatch_whole_file.gdb"
     path.write_bytes(build_gdb_bytes(channels, lines))
     db = GDB(str(path))
@@ -737,7 +800,9 @@ def test_gdb_to_xarray_whole_file_row_count_mismatch_within_line_is_filled_not_d
     npt.assert_array_equal(ds["Short"].values[0], [10.0, 20.0, -1.0e32])
 
 
-def test_gdb_to_xarray_whole_file_channel_named_line_does_not_clobber_coordinate(tmp_path):
+def test_gdb_to_xarray_whole_file_channel_named_line_does_not_clobber_coordinate(
+    tmp_path,
+):
     """
     Regression test for the same real-world collision class found via
     to_dataframe's own real-corpus testing (a real Ontario file has a
@@ -789,18 +854,24 @@ GEOH5_CHANNELS = [
     ChannelSpec("Depths", dtype_code=5, array_width=3),
 ]
 GEOH5_LINES = [
-    LineSpec("L100", data={
-        "Fiducial": [1, 2, 3],
-        "Easting": [100.0, 100.5, 101.0],
-        "Northing": [200.0, 200.5, 201.0],
-        "Depths": [0.0, 1.5, 3.0, 4.5, 6.0, 7.5, 9.0, 10.5, 12.0],
-    }),
-    LineSpec("L200", data={
-        "Fiducial": [10, 11],
-        "Easting": [300.0, 300.5],
-        "Northing": [400.0, 400.5],
-        # no Depths on this line
-    }),
+    LineSpec(
+        "L100",
+        data={
+            "Fiducial": [1, 2, 3],
+            "Easting": [100.0, 100.5, 101.0],
+            "Northing": [200.0, 200.5, 201.0],
+            "Depths": [0.0, 1.5, 3.0, 4.5, 6.0, 7.5, 9.0, 10.5, 12.0],
+        },
+    ),
+    LineSpec(
+        "L200",
+        data={
+            "Fiducial": [10, 11],
+            "Easting": [300.0, 300.5],
+            "Northing": [400.0, 400.5],
+            # no Depths on this line
+        },
+    ),
 ]
 
 
@@ -893,9 +964,16 @@ def test_gdb_to_geoh5_disambiguates_duplicate_channel_names(tmp_path):
         ChannelSpec("Dup", dtype_code=5),
         ChannelSpec("Dup", dtype_code=5),
     ]
-    lines = [LineSpec("L100", data={
-        "Easting": [1.0, 2.0], "Northing": [3.0, 4.0], "Dup": [10.0, 20.0],
-    })]
+    lines = [
+        LineSpec(
+            "L100",
+            data={
+                "Easting": [1.0, 2.0],
+                "Northing": [3.0, 4.0],
+                "Dup": [10.0, 20.0],
+            },
+        )
+    ]
     path = tmp_path / "dup_geoh5.gdb"
     path.write_bytes(build_gdb_bytes(channels, lines))
     db = GDB(str(path))
@@ -913,7 +991,9 @@ def test_gdb_to_geoh5_disambiguates_duplicate_channel_names(tmp_path):
     assert db.channel(("Dup", 1)).name == "Dup"
 
 
-def test_gdb_to_geoh5_disambiguates_file_wide_even_if_only_one_occurrence_has_data(tmp_path):
+def test_gdb_to_geoh5_disambiguates_file_wide_even_if_only_one_occurrence_has_data(
+    tmp_path,
+):
     """See the equivalent to_xarray test's docstring: this is the same
     shared-`_disambiguate_names` regression, exercised through
     to_geoh5's whole-file loop (which calls it once per line -- without
@@ -931,7 +1011,9 @@ def test_gdb_to_geoh5_disambiguates_file_wide_even_if_only_one_occurrence_has_da
     page_size = 64
     data = build_gdb_bytes(channels, lines, page_size=page_size)
     dup_occurrence_1_blob_index = 0 * len(channels) + 3  # line 0, chan_index 3
-    data += pack_plain_blob(dup_occurrence_1_blob_index, [30.0, 40.0], dtype_code=5, page_size=page_size)
+    data += pack_plain_blob(
+        dup_occurrence_1_blob_index, [30.0, 40.0], dtype_code=5, page_size=page_size
+    )
     path = tmp_path / "dup_geoh5_only_second_populated.gdb"
     path.write_bytes(data)
     db = GDB(str(path))
@@ -957,10 +1039,16 @@ def test_gdb_to_geoh5_row_count_mismatch_skips_that_channel(tmp_path):
         ChannelSpec("Northing", dtype_code=5),
         ChannelSpec("Short", dtype_code=5),
     ]
-    lines = [LineSpec("L100", data={
-        "Easting": [1.0, 2.0, 3.0], "Northing": [4.0, 5.0, 6.0],
-        "Short": [10.0, 20.0],  # one row short of the vertex count
-    })]
+    lines = [
+        LineSpec(
+            "L100",
+            data={
+                "Easting": [1.0, 2.0, 3.0],
+                "Northing": [4.0, 5.0, 6.0],
+                "Short": [10.0, 20.0],  # one row short of the vertex count
+            },
+        )
+    ]
     path = tmp_path / "mismatch_geoh5.gdb"
     path.write_bytes(build_gdb_bytes(channels, lines))
     db = GDB(str(path))
@@ -1018,9 +1106,16 @@ def test_gdb_to_geoh5_channel_named_line_category_does_not_clobber_metadata(tmp_
         ChannelSpec("Northing", dtype_code=5),
         ChannelSpec("line_category", dtype_code=5),
     ]
-    lines = [LineSpec("L100", data={
-        "Easting": [1.0, 2.0], "Northing": [3.0, 4.0], "line_category": [99.0, 98.0],
-    })]
+    lines = [
+        LineSpec(
+            "L100",
+            data={
+                "Easting": [1.0, 2.0],
+                "Northing": [3.0, 4.0],
+                "line_category": [99.0, 98.0],
+            },
+        )
+    ]
     path = tmp_path / "geoh5_channel_named_line_category.gdb"
     path.write_bytes(build_gdb_bytes(channels, lines))
     db = GDB(str(path))
@@ -1034,7 +1129,9 @@ def test_gdb_to_geoh5_channel_named_line_category_does_not_clobber_metadata(tmp_
         data_by_name = {c.name: c for c in points.children}
         assert data_by_name["line_category"].values == "NORMAL"
         assert "channel_line_category" in data_by_name
-        npt.assert_array_equal(data_by_name["channel_line_category"].values, [99.0, 98.0])
+        npt.assert_array_equal(
+            data_by_name["channel_line_category"].values, [99.0, 98.0]
+        )
 
 
 def test_gdb_to_geoh5_z_channel_defaults_to_zero_and_can_be_overridden(tmp_path):
@@ -1043,9 +1140,16 @@ def test_gdb_to_geoh5_z_channel_defaults_to_zero_and_can_be_overridden(tmp_path)
         ChannelSpec("Northing", dtype_code=5),
         ChannelSpec("Elevation", dtype_code=5),
     ]
-    lines = [LineSpec("L100", data={
-        "Easting": [1.0, 2.0], "Northing": [3.0, 4.0], "Elevation": [5.0, 6.0],
-    })]
+    lines = [
+        LineSpec(
+            "L100",
+            data={
+                "Easting": [1.0, 2.0],
+                "Northing": [3.0, 4.0],
+                "Elevation": [5.0, 6.0],
+            },
+        )
+    ]
     path = tmp_path / "elev.gdb"
     path.write_bytes(build_gdb_bytes(channels, lines))
     db = GDB(str(path))
@@ -1068,7 +1172,9 @@ def test_gdb_to_geoh5_custom_xy_channel_names(tmp_path):
         ChannelSpec("Longitude", dtype_code=5),
         ChannelSpec("Latitude", dtype_code=5),
     ]
-    lines = [LineSpec("L100", data={"Longitude": [10.0, 11.0], "Latitude": [20.0, 21.0]})]
+    lines = [
+        LineSpec("L100", data={"Longitude": [10.0, 11.0], "Latitude": [20.0, 21.0]})
+    ]
     path = tmp_path / "custom_xy.gdb"
     path.write_bytes(build_gdb_bytes(channels, lines))
     db = GDB(str(path))
@@ -1081,13 +1187,19 @@ def test_gdb_to_geoh5_custom_xy_channel_names(tmp_path):
         npt.assert_array_equal(points.vertices[:, :2], [[10.0, 20.0], [11.0, 21.0]])
 
 
-def _inject_channel_role_blob(data: bytes, blob_index: int, role: str, value: str, page_size: int) -> bytes:
+def _inject_channel_role_blob(
+    data: bytes, blob_index: int, role: str, value: str, page_size: int
+) -> bytes:
     """See tests/test_registry.py's identical helper for the byte-shape
     rationale (docs/provenance/notes.md section 6.8b)."""
-    marker = f"DB_CHAN_{role}".encode("ascii") + b"\x00" + value.encode("ascii") + b"\x00"
+    marker = (
+        f"DB_CHAN_{role}".encode("ascii") + b"\x00" + value.encode("ascii") + b"\x00"
+    )
     body = marker + b"\x00" * 40
-    blob_bytes = bytearray(pack_plain_blob(blob_index, [], dtype_code=5, page_size=page_size))
-    blob_bytes[48:48 + len(body)] = body
+    blob_bytes = bytearray(
+        pack_plain_blob(blob_index, [], dtype_code=5, page_size=page_size)
+    )
+    blob_bytes[48 : 48 + len(body)] = body
     return bytes(data) + bytes(blob_bytes)
 
 
@@ -1130,9 +1242,17 @@ def test_gdb_to_geoh5_explicit_channel_overrides_registry(tmp_path):
         ChannelSpec("OtherX", dtype_code=5),
         ChannelSpec("OtherY", dtype_code=5),
     ]
-    lines = [LineSpec("L100", data={
-        "MyX": [5.0], "MyY": [7.0], "OtherX": [50.0], "OtherY": [70.0],
-    })]
+    lines = [
+        LineSpec(
+            "L100",
+            data={
+                "MyX": [5.0],
+                "MyY": [7.0],
+                "OtherX": [50.0],
+                "OtherY": [70.0],
+            },
+        )
+    ]
     page_size = 256
     data = build_gdb_bytes(channels, lines, page_size=page_size)
     data = _inject_channel_role_blob(data, 50 * len(channels), "X", "MyX", page_size)
@@ -1149,7 +1269,9 @@ def test_gdb_to_geoh5_explicit_channel_overrides_registry(tmp_path):
         npt.assert_array_equal(points.vertices[:, :2], [[50.0, 70.0]])
 
 
-def test_gdb_to_geoh5_raises_import_error_with_install_hint(geoh5_db, monkeypatch, tmp_path):
+def test_gdb_to_geoh5_raises_import_error_with_install_hint(
+    geoh5_db, monkeypatch, tmp_path
+):
     monkeypatch.setitem(__import__("sys").modules, "geoh5py", None)
     with pytest.raises(ImportError, match=r"pip install python-gdb\[geoh5\]"):
         geoh5_db.to_geoh5(str(tmp_path / "out.geoh5"))
@@ -1170,8 +1292,13 @@ def test_gdb_to_dataframe_whole_file_scalar_and_array_channels(db):
     df = db.to_dataframe()
 
     assert set(df.columns) == {
-        "line", "line_category", "Fiducial", "Easting",
-        "Depths[0]", "Depths[1]", "Depths[2]",
+        "line",
+        "line_category",
+        "Fiducial",
+        "Easting",
+        "Depths[0]",
+        "Depths[1]",
+        "Depths[2]",
     }
     assert len(df) == 5  # 3 rows from L100 + 2 from L200
 
@@ -1195,7 +1322,13 @@ def test_gdb_to_dataframe_single_line_has_no_line_columns_but_sets_attrs(db):
 
     assert "line" not in df.columns
     assert "line_category" not in df.columns
-    assert set(df.columns) == {"Fiducial", "Easting", "Depths[0]", "Depths[1]", "Depths[2]"}
+    assert set(df.columns) == {
+        "Fiducial",
+        "Easting",
+        "Depths[0]",
+        "Depths[1]",
+        "Depths[2]",
+    }
     npt.assert_array_equal(df["Fiducial"], [1, 2, 3])
 
     assert df.attrs["line_name"] == "L100"
@@ -1222,10 +1355,15 @@ def test_gdb_to_dataframe_row_count_mismatch_pads_with_nan(tmp_path):
         ChannelSpec("Fiducial", dtype_code=3),
         ChannelSpec("Short", dtype_code=5),
     ]
-    lines = [LineSpec("L100", data={
-        "Fiducial": [1, 2, 3],
-        "Short": [10.0, 20.0],  # one row short of Fiducial's 3
-    })]
+    lines = [
+        LineSpec(
+            "L100",
+            data={
+                "Fiducial": [1, 2, 3],
+                "Short": [10.0, 20.0],  # one row short of Fiducial's 3
+            },
+        )
+    ]
     path = tmp_path / "mismatch_df.gdb"
     path.write_bytes(build_gdb_bytes(channels, lines))
     db = GDB(str(path))
@@ -1259,7 +1397,9 @@ def test_gdb_to_dataframe_disambiguates_duplicate_channel_names(tmp_path):
     assert db.channel(("Dup", 1)).name == "Dup"
 
 
-def test_gdb_to_dataframe_disambiguates_file_wide_even_if_only_one_occurrence_has_data(tmp_path):
+def test_gdb_to_dataframe_disambiguates_file_wide_even_if_only_one_occurrence_has_data(
+    tmp_path,
+):
     """See the equivalent to_xarray test's docstring: same shared-
     `_disambiguate_names` regression, exercised through to_dataframe."""
     from pygdb import GDBParseWarning
@@ -1273,7 +1413,9 @@ def test_gdb_to_dataframe_disambiguates_file_wide_even_if_only_one_occurrence_ha
     page_size = 64
     data = build_gdb_bytes(channels, lines, page_size=page_size)
     dup_occurrence_1_blob_index = 0 * len(channels) + 2  # line 0, chan_index 2
-    data += pack_plain_blob(dup_occurrence_1_blob_index, [30.0, 40.0], dtype_code=5, page_size=page_size)
+    data += pack_plain_blob(
+        dup_occurrence_1_blob_index, [30.0, 40.0], dtype_code=5, page_size=page_size
+    )
     path = tmp_path / "dup_df_only_second_populated.gdb"
     path.write_bytes(data)
     db = GDB(str(path))
@@ -1311,7 +1453,9 @@ def test_gdb_to_dataframe_channel_named_line_does_not_clobber_the_line_column(tm
         df = db.to_dataframe()
 
     assert list(df["line"]) == ["L100", "L100"]  # the real line identity, untouched
-    npt.assert_array_equal(df["channel_line"], [1001.0, 1001.0])  # the channel's own data
+    npt.assert_array_equal(
+        df["channel_line"], [1001.0, 1001.0]
+    )  # the channel's own data
 
 
 def test_gdb_to_dataframe_no_lines_have_data_returns_empty_dataframe(tmp_path):
@@ -1332,6 +1476,7 @@ def test_gdb_to_dataframe_raises_import_error_with_install_hint(db, monkeypatch)
 
 
 # -- duplicate blobs for one (line, channel), file without a directory (issue #2) -------------------------
+
 
 def _gdb_with_extra_blob(tmp_path, blob_index, values, name="dup.gdb"):
     """`CHANNELS`/`LINES` plus one more float64 blob appended to the chain
@@ -1360,7 +1505,9 @@ def test_gdb_warns_when_a_line_channel_has_more_than_one_blob(tmp_path):
     with pytest.warns(GDBParseWarning, match=r"more than one blob.*'L100'.*'Easting'"):
         values = db.read("L100", "Easting")
 
-    npt.assert_array_equal(values, [7.0, 8.0, 9.0])  # last in chain order, as documented
+    npt.assert_array_equal(
+        values, [7.0, 8.0, 9.0]
+    )  # last in chain order, as documented
 
 
 def test_gdb_duplicate_blob_warning_is_emitted_once(tmp_path):
@@ -1410,7 +1557,10 @@ def test_gdb_does_not_warn_for_duplicates_in_administrative_slots(tmp_path):
 
 # -- blob directory: which copy is live (issue #2) --------------------------------
 
-_DIR_CHANNELS = [ChannelSpec("Fiducial", dtype_code=3), ChannelSpec("Value", dtype_code=5)]
+_DIR_CHANNELS = [
+    ChannelSpec("Fiducial", dtype_code=3),
+    ChannelSpec("Value", dtype_code=5),
+]
 
 
 def _dir_lines(value=(1.0, 2.0, 3.0)):
@@ -1422,7 +1572,11 @@ def _dir_lines(value=(1.0, 2.0, 3.0)):
 
 def _write(tmp_path, **kwargs):
     path = tmp_path / "real_layout.gdb"
-    path.write_bytes(build_real_layout_gdb_bytes(_DIR_CHANNELS, kwargs.pop("lines", None) or _dir_lines(), **kwargs))
+    path.write_bytes(
+        build_real_layout_gdb_bytes(
+            _DIR_CHANNELS, kwargs.pop("lines", None) or _dir_lines(), **kwargs
+        )
+    )
     return str(path)
 
 
@@ -1444,13 +1598,21 @@ def test_directory_picks_the_live_copy_wherever_the_stale_one_sits(tmp_path, whe
 def test_no_directory_falls_back_to_last_in_chain_and_warns(tmp_path):
     from pygdb import GDBParseWarning
 
-    path = _write(tmp_path, directory=False, stale_copies=[("L100", "Value", [9.0, 8.0, 7.0], "after")])
-    with pytest.warns(GDBParseWarning, match=r"no blob directory.*'L100'|'L100'.*no blob directory"):
+    path = _write(
+        tmp_path,
+        directory=False,
+        stale_copies=[("L100", "Value", [9.0, 8.0, 7.0], "after")],
+    )
+    with pytest.warns(
+        GDBParseWarning, match=r"no blob directory.*'L100'|'L100'.*no blob directory"
+    ):
         values = GDB(path).read("L100", "Value")
     npt.assert_array_equal(values, [9.0, 8.0, 7.0])
 
 
-def test_no_directory_serves_every_blob_without_warning_when_nothing_is_duplicated(tmp_path):
+def test_no_directory_serves_every_blob_without_warning_when_nothing_is_duplicated(
+    tmp_path,
+):
     import warnings
 
     path = _write(tmp_path, directory=False)
@@ -1461,16 +1623,21 @@ def test_no_directory_serves_every_blob_without_warning_when_nothing_is_duplicat
 
 
 @pytest.mark.parametrize("kind", ["bad_page", "wrong_index", "wrong_pages", "bad_flag"])
-def test_a_directory_entry_that_fails_validation_falls_back_to_last_and_warns(tmp_path, kind):
+def test_a_directory_entry_that_fails_validation_falls_back_to_last_and_warns(
+    tmp_path, kind
+):
     from pygdb import GDBParseWarning
 
     path = _write(
-        tmp_path, stale_copies=[("L100", "Value", [9.0, 8.0, 7.0], "before")],
+        tmp_path,
+        stale_copies=[("L100", "Value", [9.0, 8.0, 7.0], "before")],
         corrupt_entries={("L100", "Value"): kind},
     )
     with pytest.warns(GDBParseWarning, match=r"blob-directory entry.*'L100'.*'Value'"):
         values = GDB(path).read("L100", "Value")
-    npt.assert_array_equal(values, [1.0, 2.0, 3.0])  # last in chain order is the live one here
+    npt.assert_array_equal(
+        values, [1.0, 2.0, 3.0]
+    )  # last in chain order is the live one here
 
 
 def test_a_rewritten_directory_entry_selects_its_copy_even_when_earlier(tmp_path):
@@ -1484,7 +1651,8 @@ def test_a_rewritten_directory_entry_selects_its_copy_even_when_earlier(tmp_path
     import warnings
 
     path = _write(
-        tmp_path, stale_copies=[("L100", "Value", [9.0, 8.0, 7.0], "after")],
+        tmp_path,
+        stale_copies=[("L100", "Value", [9.0, 8.0, 7.0], "after")],
         corrupt_entries={("L100", "Value"): "rewritten"},
     )
     with warnings.catch_warnings():
@@ -1512,10 +1680,14 @@ def test_blobs_the_directory_does_not_list_are_skipped_with_a_warning(tmp_path):
     from pygdb import GDBParseWarning
 
     path = _write(tmp_path, unlisted=[("L100", "Value")])
-    with pytest.warns(GDBParseWarning, match=r"skipped 1 .*'Value' \(1\).*include_unlisted_blobs=True"):
-        db = GDB(path)
+    db = GDB(path)
+    with pytest.warns(
+        GDBParseWarning, match=r"skipped 1 .*'Value' \(1\).*include_unlisted_blobs=True"
+    ):
         assert db.channels_on_line("L100") == ["Fiducial"]
-    with pytest.warns(GDBParseWarning, match=r"no data blob for line 'L100', channel 'Value'"):
+    with pytest.warns(
+        GDBParseWarning, match=r"no data blob for line 'L100', channel 'Value'"
+    ):
         assert len(db.read("L100", "Value")) == 0
 
 
@@ -1552,7 +1724,13 @@ def test_exact_line_table_gives_true_indices_without_calibration(tmp_path):
 
 def test_legacy_layout_still_uses_the_heuristic_and_calibration(tmp_path):
     path = tmp_path / "legacy.gdb"
-    path.write_bytes(build_gdb_bytes(CHANNELS, LINES, line_table_prefix=pack_line_record("L0", category_code=65636)))
+    path.write_bytes(
+        build_gdb_bytes(
+            CHANNELS,
+            LINES,
+            line_table_prefix=pack_line_record("L0", category_code=65636),
+        )
+    )
     db = GDB(str(path))
     assert not db._lines_exact
     npt.assert_array_equal(db.read("L100", "Easting"), [100.0, 100.5, 101.0])
