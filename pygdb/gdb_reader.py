@@ -1102,11 +1102,6 @@ class BlobHeader:
         The blob class at `+20`: 200 plain data, 202 compressed data,
         100 administrative -- **[CONFIRMED]**, docs/spec.md section 6.3
         (the field keeps its older name).
-    scale : float
-        The float64 at `+32`, read the same way for every blob. In a
-        plain blob it is the fiducial increment, in a compressed blob
-        the fiducial start (see `fid_increment`/`fid_start`, which read
-        the right offset for each blob class). Kept under its older name.
     row_count : int
         **[CONFIRMED]**, modern plain blobs only (verified against real
         ground-truth-matching decoded values). In a compressed blob
@@ -1153,7 +1148,6 @@ class BlobHeader:
     blob_index: int
     timestamp: int
     reserved_200: int
-    scale: float
     row_count: int
     gs_type_code: int
     fid_start: Optional[float] = None
@@ -1198,14 +1192,13 @@ def _parse_blob_header(raw: bytes, offset: int) -> Optional[BlobHeader]:
     blob_index = struct.unpack_from("<i", raw, 12)[0]
     timestamp = struct.unpack_from("<i", raw, 16)[0]
     reserved_200 = struct.unpack_from("<i", raw, 20)[0]
-    scale = struct.unpack_from("<d", raw, 32)[0]
     row_count = struct.unpack_from("<i", raw, 40)[0]
     gs_type_code = struct.unpack_from("<i", raw, 44)[0]
     fid_start, fid_increment = _parse_fiducial(raw, reserved_200)
     return BlobHeader(
         offset=offset, n_pages=n_pages, n_pages_dup=n_pages_dup,
         blob_index=blob_index, timestamp=timestamp,
-        reserved_200=reserved_200, scale=scale, row_count=row_count,
+        reserved_200=reserved_200, row_count=row_count,
         gs_type_code=gs_type_code,
         fid_start=fid_start, fid_increment=fid_increment,
     )

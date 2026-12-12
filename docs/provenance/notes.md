@@ -3468,8 +3468,71 @@ padding them at the end, as `to_dataframe` already does, is right.
 corpus's plain-blob files would settle it (the integration test
 `test_fiducial_pair_decodes_on_every_modern_data_blob` checks the pair
 decodes; whether some channel matches it row for row is file-dependent).
+Section 6.6h ran that check on the corpus: it supports the location and
+the per-line start but cannot test the increment or the start's meaning.
 Whether older files keep the pair elsewhere is not known; the reader
 returns `None` for a plain blob whose `+44` isn't a `GS_*` type code.
+
+### 6.6h The fiducial pair on the corpus -- compressed [CONFIRMED] again, independently; plain still [LIKELY]; empty blobs hold the dummy
+
+*(Session 18. Checks section 6.6g, which was derived on private files,
+against every `.gdb` in the local corpus: 112,185 plain, 27,932 compressed
+and 2,831 administrative blobs.)*
+
+**Compressed pair, [CONFIRMED] on public files.** The corpus has two
+increments in class-202 blobs: 1.0 (26,844 blobs) and 0.125 (1,088 blobs).
+All the 0.125 blobs are in `DB_Mag_1212.gdb` (28 lines) and
+`DB_Mag_1213.gdb` (40 lines), `DB_COMP_SPEED`, 16 channels per line sharing
+one start and one increment. On every one of those 68 lines the channel
+named `FIDUCIAL` has values exactly equal to `start + k x 0.125` (the match
+is on the values; the name only says which channel), and its first value is
+the line's start, a whole number (47, 462, 877, 1301, ...). This reproduces
+the compressed layout (`+32` start, `+40` increment) on files that were not
+part of section 6.6g's evidence.
+
+**Why the corpus never hit the `+40` bug.** 0.125 and 1.0 are whole binary
+fractions, so the low int32 half of the increment's float64 is 0, which the
+old reader took as a row count of 0 (not negative, so not dropped). Only an
+increment such as 0.1 makes it negative.
+
+**Plain pair, still [LIKELY].** 112,041 non-empty plain data blobs carry a
+pair at `+24`/`+32` in 42 files:
+
+- The increment is exactly 1.0 on every one. The corpus therefore tells us
+  nothing about whether a plain increment can differ.
+- The start is finite on every one: 0.0 on 106,304, a non-zero whole number
+  on the rest (299 distinct values, 9 files).
+- On all 4,749 lines the start is identical for every channel on the line
+  (301 lines have a non-zero shared start; e.g. 375720 for all 20 channels
+  of `L1413` in `DB_EM_293.gdb`). This is the strongest evidence that the
+  field is a per-line fiducial start, and it matches section 6.6g's reading
+  of the compressed header.
+- It stops short of [CONFIRMED]: no plain blob's channel equals
+  `start + k x increment` on every row (0 of 105,086 one-dimensional numeric
+  blobs with a matching row count), and a channel's first value equals the
+  start on only 31 blobs, all in
+  `AG106386_Northern Georgetown_Conductivity.gdb`, which is a coincidence
+  of large whole numbers. There is no sequential index channel in any
+  plain file here to compare against, so the start's meaning is unverified
+  by decoded values.
+
+**Empty blobs hold the dummy.** In `Brunt_mag_2017.gdb`, 110 plain blobs
+(blob indexes 18, 19, 118, 119, ..., two channels on each of 55 lines)
+have row count 0 at `+40`, type code 5 at `+44`, and the dummy value
+-1e32 (docs/spec.md section 4) in both float64s at `+24`/`+32`. An empty blob's pair is therefore not
+a start and increment; a reader gets `None` (the increment is not positive).
+Header of the first, 48 bytes:
+
+```
+cccc00ff 01000000 01000000 12000000 00000080 c8000000 176e05b5b5b893c6
+176e05b5b5b893c6 00000000 05000000
+```
+
+**The channel record's `+108` loses its analogy.** Section 3.1 calls
+`+108` (1.0 on 1,247 of 1,247 channels) a plausible scale factor partly
+because the blob header had a "scale factor, 1.0" too. That blob field is
+the fiducial increment, so the analogy is gone. `+108` stays [UNKNOWN]; it
+is not known to be a scale, and not known not to be.
 
 ### 6.7 REG/coordinate-system (IPJ) metadata — [CONFIRMED] located and partially decoded; full record layout [UNKNOWN]
 

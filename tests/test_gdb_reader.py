@@ -470,7 +470,7 @@ def test_read_blob_values_compressed_zlib(tmp_path):
 
     blob = BlobHeader(
         offset=0, n_pages=1, n_pages_dup=1, blob_index=0,
-        timestamp=0, reserved_200=0, scale=1.0, row_count=3, gs_type_code=5,
+        timestamp=0, reserved_200=0, row_count=3, gs_type_code=5,
     )
     channel = ChannelRecord(index=0, offset=0, name="x", dtype_code=5, format_code=0, raw=b"")
 
@@ -493,7 +493,7 @@ def test_read_blob_values_compressed_lzrw1(tmp_path):
 
     blob = BlobHeader(
         offset=0, n_pages=1, n_pages_dup=1, blob_index=0,
-        timestamp=0, reserved_200=0, scale=1.0, row_count=2, gs_type_code=3,
+        timestamp=0, reserved_200=0, row_count=2, gs_type_code=3,
     )
     channel = ChannelRecord(index=0, offset=0, name="x", dtype_code=3, format_code=0, raw=b"")
 
@@ -516,7 +516,7 @@ def test_read_blob_values_compressed_lzrw1_stored_raw(tmp_path):
 
     blob = BlobHeader(
         offset=0, n_pages=1, n_pages_dup=1, blob_index=0,
-        timestamp=0, reserved_200=0, scale=1.0, row_count=2, gs_type_code=3,
+        timestamp=0, reserved_200=0, row_count=2, gs_type_code=3,
     )
     channel = ChannelRecord(index=0, offset=0, name="x", dtype_code=3, format_code=0, raw=b"")
 
@@ -554,7 +554,7 @@ def test_read_blob_values_compressed_lzrw1_multi_chunk_regression(tmp_path):
 
     blob = BlobHeader(
         offset=0, n_pages=1, n_pages_dup=1, blob_index=0,
-        timestamp=0, reserved_200=0, scale=1.0, row_count=0, gs_type_code=5,
+        timestamp=0, reserved_200=0, row_count=0, gs_type_code=5,
     )
     channel = ChannelRecord(index=0, offset=0, name="x", dtype_code=5, format_code=0, raw=b"")
 
@@ -579,7 +579,7 @@ def test_read_blob_values_bare_blob_inside_compressed_file(tmp_path):
 
     blob = BlobHeader(
         offset=0, n_pages=1, n_pages_dup=1, blob_index=0,
-        timestamp=0, reserved_200=0, scale=1.0, row_count=2, gs_type_code=5,
+        timestamp=0, reserved_200=0, row_count=2, gs_type_code=5,
     )
     channel = ChannelRecord(index=0, offset=0, name="x", dtype_code=5, format_code=0, raw=b"")
 
@@ -598,7 +598,7 @@ def test_read_blob_values_administrative_blob_negative_row_count_warns(tmp_path)
     path = _write(tmp_path, "admin.gdb", b"\x00" * 64)
     blob = BlobHeader(
         offset=0, n_pages=1, n_pages_dup=1, blob_index=999,
-        timestamp=0, reserved_200=0, scale=1.0, row_count=-1, gs_type_code=4670802,
+        timestamp=0, reserved_200=0, row_count=-1, gs_type_code=4670802,
     )
     channel = ChannelRecord(index=0, offset=0, name="x", dtype_code=5, format_code=0, raw=b"")
 
