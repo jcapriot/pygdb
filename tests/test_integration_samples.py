@@ -322,6 +322,7 @@ def test_no_unseen_feature_notice_on_any_real_file(all_gdb_sample_paths):
             _ = db.lines
             _ = db.projection_parameters
             _ = db.channel_makers
+            _ = db._ensure_blob_index()
         noticed += [
             f"{_basename(path)}: {w.message}"
             for w in caught

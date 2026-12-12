@@ -595,11 +595,11 @@ class GDB:
                 copies.setdefault(blob.line_channel(chans_max), []).append(blob)
                 by_offset[blob.offset] = blob
             self._blob_index = {k: v[-1] for k, v in copies.items()}
-            if not self.lines:
-                return self._blob_index
-            if not self._lines_exact:
-                self._calibrate_line_indices()
-            self._select_live_blobs(copies, by_offset)
+            if self.lines:
+                if not self._lines_exact:
+                    self._calibrate_line_indices()
+                self._select_live_blobs(copies, by_offset)
+            unseen.check_blobs(self.path, self._blob_index.values())
         return self._blob_index
 
     def _select_live_blobs(
