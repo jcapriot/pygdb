@@ -553,7 +553,8 @@ if __name__ == "__main__":
     import sys
 
     path = sys.argv[1] if len(sys.argv) > 1 else "samples/GSQ_Data/extracted/holroy/em000293/DB_EM_293.gdb"
-    data = open(path, "rb").read()
+    with open(path, "rb") as f:
+        data = f.read()
     n_ok = 0
     n_compressed = 0
     n_stored = 0

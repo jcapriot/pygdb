@@ -455,8 +455,8 @@ def unseen_feature_report(path: str) -> str:
     try:
         db = GDB(path)
         try:
-            db.channels
-            db.lines
+            _ = db.channels
+            _ = db.lines
         finally:
             db.close()
     finally:

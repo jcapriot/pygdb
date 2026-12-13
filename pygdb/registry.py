@@ -962,7 +962,7 @@ def find_projection_parameters(
             named = {key: slots[slot] for key, slot in layout.items()}
 
             def _double(offset: int) -> float | None:
-                v = struct.unpack_from("<d", chunk, offset)[0]
+                v = struct.unpack_from("<d", chunk, offset)[0]  # noqa: B023 -- only called within this iteration
                 return None if v == _IPJ_DUMMY_FLOAT else v
 
             transform = struct.unpack_from("<7d", chunk, _IPJ_DATUM_TRANSFORM_OFFSET)

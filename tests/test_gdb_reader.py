@@ -8,6 +8,7 @@ test_integration_samples.py for tests against the real local corpus.
 from __future__ import annotations
 
 import struct
+from pathlib import Path
 
 import helpers
 import numpy as np
@@ -633,9 +634,9 @@ def test_read_blob_directory_is_none_when_the_directory_is_all_zero(tmp_path):
 
 def test_read_blob_directory_is_none_when_header_words_are_inconsistent(tmp_path):
     path = _real_layout_file(tmp_path)
-    data = bytearray(open(path, "rb").read())
+    data = bytearray(Path(path).read_bytes())
     struct.pack_into("<i", data, 48, struct.unpack_from("<i", data, 48)[0] + 1)  # data_slots != lines_max*chans_max
-    open(path, "wb").write(data)
+    Path(path).write_bytes(data)
     assert read_blob_directory(path) is None
 
 
@@ -669,7 +670,7 @@ def test_directory_resolve_reports_each_status(tmp_path):
 
 def test_exact_line_table_start_matches_the_layout(tmp_path):
     path = _real_layout_file(tmp_path)
-    data = open(path, "rb").read()
+    data = Path(path).read_bytes()
     fields = header_fields(data[:256])
     start = exact_line_table_start(data, fields["lines_max"])
     lines = read_lines(path)

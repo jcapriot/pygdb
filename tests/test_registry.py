@@ -499,19 +499,19 @@ def _inject_ipj_blob_full(
     ellipsoid_name: str,
     semi_major_axis: float,
     eccentricity: float,
-    datum_transform_name: str = None,
-    central_meridian: float = None,
-    scale_factor: float = None,
-    false_easting: float = None,
-    false_northing: float = None,
+    datum_transform_name: str | None = None,
+    central_meridian: float | None = None,
+    scale_factor: float | None = None,
+    false_easting: float | None = None,
+    false_northing: float | None = None,
     latitude_of_origin: float = 0.0,
-    method: int = None,
-    slots: list = None,
+    method: int | None = None,
+    slots: list | None = None,
     gate_tag: bytes = b" JPI",
     prime_meridian: float = 0.0,
     transform: tuple = (_IPJ_DUMMY, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0),
     units: tuple = ("m", 1.0),
-    projection_name: str = None,
+    projection_name: str | None = None,
 ) -> bytes:
     """
     An IPJ registry object shaped like a real one (docs/spec.md section 8):
@@ -569,11 +569,11 @@ def _inject_ipj_blob_full(
     return bytes(data) + bytes(blob)
 
 
-_UTM54S = dict(
-    name="WGS 84 / UTM zone 54S", datum_name="WGS 84", ellipsoid_name="WGS 84",
-    semi_major_axis=6378137.0, eccentricity=0.0818191908426215,
-    central_meridian=141.0, scale_factor=0.9996, false_easting=500000.0, false_northing=10000000.0,
-)
+_UTM54S = {
+    "name": "WGS 84 / UTM zone 54S", "datum_name": "WGS 84", "ellipsoid_name": "WGS 84",
+    "semi_major_axis": 6378137.0, "eccentricity": 0.0818191908426215,
+    "central_meridian": 141.0, "scale_factor": 0.9996, "false_easting": 500000.0, "false_northing": 10000000.0,
+}
 
 
 def test_find_projection_parameters_extracts_a_full_projection(tmp_path):
@@ -912,7 +912,7 @@ def test_find_projection_parameters_converts_the_datum_transform_to_gxf_units(tm
     arc-seconds and ppm. `AGD66 to WGS 84 (12)`'s values."""
     arcsec = math.pi / 180.0 / 3600.0
     raw = (-129.193, -41.212, 130.73, 0.246 * arcsec, 0.374 * arcsec, 0.329 * arcsec, 0.999997045)
-    fields = dict(name="AGD66 / AMG zone 54", datum_name="AGD66", datum_transform_name="AGD66 to WGS 84 (12)")
+    fields = {"name": "AGD66 / AMG zone 54", "datum_name": "AGD66", "datum_transform_name": "AGD66 to WGS 84 (12)"}
     path = _projection_file(tmp_path, 11, [0.0, 141.0, None, None, 0.9996, 500000.0, 10000000.0, None],
                             [], transform=raw, **fields)
     params = find_projection_parameters(path)["AGD66 / AMG zone 54"]
@@ -949,7 +949,7 @@ def _maker_record(tool: str, label: str, text: bytes) -> bytes:
     return obj
 
 
-def _reg_maker_blob(blob_index: int, page_size: int, maker: bytes, keyvalues: dict = None) -> bytes:
+def _reg_maker_blob(blob_index: int, page_size: int, maker: bytes, keyvalues: dict | None = None) -> bytes:
     """A REG object with `keyvalues` entries followed by one nested object
     (`maker`), its payload length at +24 set to end exactly there."""
     keyvalues = keyvalues or {}

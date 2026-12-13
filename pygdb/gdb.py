@@ -17,7 +17,7 @@ import warnings
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Union
+from typing import TYPE_CHECKING, Self, Union
 
 import numpy as np
 
@@ -53,6 +53,12 @@ from .registry import (
     find_display_lists,
     find_projection_parameters,
 )
+
+if TYPE_CHECKING:
+    # Only for annotations: pandas and xarray are optional and imported lazily
+    # inside the methods that need them, so importing pygdb never requires them.
+    import pandas as pd
+    import xarray as xr
 
 # docs/spec.md section 7
 _DB_COMP_NAMES = {
@@ -196,7 +202,8 @@ class GDB:
     def __init__(self, path: str, include_unlisted_blobs: bool = False):
         self.path = path
         self.include_unlisted_blobs = include_unlisted_blobs
-        self._file = open(path, "rb")
+        # Held open for the object's lifetime and closed in close(), so not a `with`.
+        self._file = open(path, "rb")  # noqa: SIM115
         header = self._file.read(4096)
         if not check_magic(header):
             self._file.close()
@@ -227,7 +234,7 @@ class GDB:
         """Close the underlying file handle. Safe to call more than once."""
         self._file.close()
 
-    def __enter__(self) -> GDB:
+    def __enter__(self) -> Self:
         return self
 
     def __exit__(self, *exc_info) -> None:
@@ -478,7 +485,7 @@ class GDB:
             `_resolve_channel_on_line`).
         """
         if self._channels_by_name is None:
-            self.channels  # populate the cache
+            _ = self.channels  # populate the cache
         if isinstance(name, tuple):
             actual_name, occurrence = name
             return self._nth_by_name(self._channels_by_name, actual_name, occurrence, "channel")
@@ -526,7 +533,7 @@ class GDB:
             lookup.
         """
         if self._lines_by_name is None:
-            self.lines  # populate the cache
+            _ = self.lines  # populate the cache
         if isinstance(name, tuple):
             actual_name, occurrence = name
             return self._nth_by_name(self._lines_by_name, actual_name, occurrence, "line")
@@ -816,7 +823,7 @@ class GDB:
             principled way to guess if it ever is.
         """
         if self._channels_by_name is None:
-            self.channels  # populate the cache
+            _ = self.channels  # populate the cache
         matches = self._channels_by_name.get(name)
         if not matches:
             raise KeyError(f"{self.path}: no channel named {name!r}")
@@ -915,7 +922,7 @@ class GDB:
             decode-time problems, as opposed to a plain lookup-by-name
             mistake (which does raise).
         """
-        line_rec, chan_rec, blob = self._blob_for(line, channel)
+        _line_rec, chan_rec, blob = self._blob_for(line, channel)
         if blob is None:
             return np.array([])
         return read_blob_values(
@@ -1114,7 +1121,7 @@ class GDB:
         caller's own caller, unlike a plain function call.
         """
         if self._channels_by_name is None:
-            self.channels  # populate the cache (for occurrence numbering)
+            _ = self.channels  # populate the cache (for occurrence numbering)
 
         for c, values in decoded:
             siblings = self._channels_by_name[c.name]
@@ -1591,7 +1598,7 @@ class GDB:
                 ]
 
                 def _find(name):
-                    for c, values in decoded:
+                    for c, values in decoded:  # noqa: B023 -- only called within this iteration
                         if c.name == name:
                             return c, values
                     return None, None

@@ -10,6 +10,7 @@ import math
 import os
 import struct
 import warnings
+from pathlib import Path
 
 import pytest
 from helpers import (
@@ -148,8 +149,8 @@ def _notices(fn):
 
 def _open(path):
     g = GDB(path)
-    g.channels
-    g.lines
+    _ = g.channels
+    _ = g.lines
     return g
 
 
@@ -198,19 +199,19 @@ def test_no_notice_on_a_file_shaped_like_the_real_ones(tmp_path):
 
 def test_header_word(tmp_path):
     path = _write(tmp_path)
-    data = bytearray(open(path, "rb").read())
+    data = bytearray(Path(path).read_bytes())
     struct.pack_into("<i", data, 16, 7)
-    open(path, "wb").write(data)
+    Path(path).write_bytes(data)
     (msg,) = _notices(lambda: _open(path))
     assert "(header words)" in msg and "word 16 = 0x7" in msg
 
 
 def test_channel_scale(tmp_path):
     path = _write(tmp_path)
-    data = bytearray(open(path, "rb").read())
+    data = bytearray(Path(path).read_bytes())
     offset = read_channels(path)[0].offset
     struct.pack_into("<d", data, offset + 108, 2.5)
-    open(path, "wb").write(data)
+    Path(path).write_bytes(data)
     (msg,) = _notices(lambda: _open(path))
     assert "(channel record +108/+116)" in msg and "'mag': +108 = 2.5, +116 = 5" in msg
 
@@ -323,9 +324,9 @@ def test_report_never_names_the_file(tmp_path):
 
 def test_report_header_details(tmp_path):
     path = _write(tmp_path)
-    data = bytearray(open(path, "rb").read())
+    data = bytearray(Path(path).read_bytes())
     struct.pack_into("<i", data, 16, 7)
-    open(path, "wb").write(data)
+    Path(path).write_bytes(data)
     text = _report(path)
     assert "[header words]" in text and "word 16 = 0x7" in text
     assert "+0000  21 43 42 44" in text  # the header dump, starting at the magic
@@ -334,9 +335,9 @@ def test_report_header_details(tmp_path):
 
 def test_report_channel_details(tmp_path):
     path = _write(tmp_path)
-    data = bytearray(open(path, "rb").read())
+    data = bytearray(Path(path).read_bytes())
     struct.pack_into("<d", data, read_channels(path)[0].offset + 108, 2.5)
-    open(path, "wb").write(data)
+    Path(path).write_bytes(data)
     text = _report(path)
     assert "[channel record +108/+116]" in text and "channel 0 record:" in text
     assert b"mag".hex(" ") in text

@@ -1516,8 +1516,8 @@ def test_blobs_the_directory_does_not_list_are_skipped_with_a_warning(tmp_path):
     from pygdb import GDBParseWarning
 
     path = _write(tmp_path, unlisted=[("L100", "Value")])
+    db = GDB(path)
     with pytest.warns(GDBParseWarning, match=r"skipped 1 .*'Value' \(1\).*include_unlisted_blobs=True"):
-        db = GDB(path)
         assert db.channels_on_line("L100") == ["Fiducial"]
     with pytest.warns(GDBParseWarning, match=r"no data blob for line 'L100', channel 'Value'"):
         assert len(db.read("L100", "Value")) == 0

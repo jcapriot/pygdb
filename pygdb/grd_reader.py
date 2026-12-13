@@ -251,7 +251,7 @@ def _decompress_body(body: bytes, expected_total_size: int = 0):
     to the pure-Python loop below when it isn't.
     """
     try:
-        n_blocks, vectors_per_block = struct.unpack_from("<2i", body, 8)
+        n_blocks, _vectors_per_block = struct.unpack_from("<2i", body, 8)
         offsets = struct.unpack_from(f"<{n_blocks}q", body, 16)
         sizes = struct.unpack_from(f"<{n_blocks}i", body, 16 + n_blocks * 8)
     except struct.error as e:

@@ -28,6 +28,7 @@ from pygdb.lzrw1 import (
     CHUNK_MAGIC,
     DB_COMP_SIZE,
     DB_COMP_SPEED,
+    LZRW1DecodeError,
     _decode_speed_blob_py,
     _lzrw1_decompress_py,
     _native_ext,
@@ -67,7 +68,7 @@ def test_channel_settings_runs_cleanly_on_every_real_file(all_gdb_sample_paths):
     failures = []
     for path in all_gdb_sample_paths:
         try:
-            GDB(path).channel_settings
+            _ = GDB(path).channel_settings
         except Exception as e:  # noqa: BLE001 -- deliberately broad, this is a corpus sweep
             failures.append(f"{_basename(path)}: {e!r}")
     assert not failures, "\n".join(failures)
@@ -159,7 +160,7 @@ def test_channel_makers_and_display_lists_run_cleanly_on_every_real_file(all_gdb
     for path in all_gdb_sample_paths:
         try:
             db = GDB(path)
-            db.channel_makers
+            _ = db.channel_makers
             for entries in db.display_lists:
                 assert all(isinstance(e.handle, int) for e in entries)
         except Exception as e:  # noqa: BLE001 -- deliberately broad, this is a corpus sweep
@@ -199,7 +200,7 @@ def test_projection_parameters_runs_cleanly_on_every_real_file(all_gdb_sample_pa
     failures = []
     for path in all_gdb_sample_paths:
         try:
-            GDB(path).projection_parameters
+            _ = GDB(path).projection_parameters
         except Exception as e:  # noqa: BLE001 -- deliberately broad, this is a corpus sweep
             failures.append(f"{_basename(path)}: {e!r}")
     assert not failures, "\n".join(failures)
@@ -282,10 +283,10 @@ def test_no_unseen_feature_notice_on_any_real_file(all_gdb_sample_paths):
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
             db = GDB(path)
-            db.channels
-            db.lines
-            db.projection_parameters
-            db.channel_makers
+            _ = db.channels
+            _ = db.lines
+            _ = db.projection_parameters
+            _ = db.channel_makers
         noticed += [f"{_basename(path)}: {w.message}" for w in caught
                     if w.category is GDBUnseenFeatureWarning]
     assert not noticed, "\n".join(noticed)
@@ -531,7 +532,7 @@ def test_lzrw1_backends_agree_on_every_real_compressed_chunk(all_gdb_sample_path
                     continue
                 try:
                     chunk = parse_chunk_header(raw_span, 0)
-                except Exception:
+                except LZRW1DecodeError:
                     continue
                 if not chunk.is_compressed:
                     continue  # stored-raw -- not a decompression, nothing to cross-check
