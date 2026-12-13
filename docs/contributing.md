@@ -104,6 +104,27 @@ In keeping with that:
   produced the original implementation. It's kept as-is for provenance
   and isn't expected to be re-run against the current package layout.
 
+## Code style
+
+Python is checked and formatted with [ruff](https://docs.astral.sh/ruff/)
+(its default rules and line length, configured in `pyproject.toml`), and
+the repository uses LF line endings (`.gitattributes`). The checks run
+through [pre-commit](https://pre-commit.com/), locally and on every PR:
+
+```sh
+pip install pre-commit
+pre-commit install   # run the checks on every commit
+pre-commit run --all-files
+```
+
+The one-time reformat and the mechanical typing cleanup before it are
+listed in `.git-blame-ignore-revs`. GitHub's blame view skips them on its
+own, and locally you can do the same with:
+
+```sh
+git config blame.ignoreRevsFile .git-blame-ignore-revs
+```
+
 ## Running the tests
 
 ```sh

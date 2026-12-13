@@ -1,0 +1,9 @@
+# Commits that only reformat or mechanically modernize code, so `git blame`
+# can skip them. GitHub's blame view uses this file automatically. Locally:
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# ruff check --fix: List/Optional annotations -> list / X | None, import order
+45f18f02e406b1dc6551462000920d912245a328
+
+# ruff format (default line length 88)
+4374fb7d4a93a48c76a7d17eefe142f7474ba2d6

@@ -1,7 +1,8 @@
 # The hooks from pre-commit-hooks only check, nothing there rewrites files:
 # the docs, the spec and the provenance notes have deliberate trailing
-# spaces, so whitespace fixers would churn them. pre-commit.ci runs this
-# on PRs.
+# spaces, so whitespace fixers would churn them. ruff-format does rewrite
+# Python files when run locally. pre-commit.ci runs this on PRs and only
+# reports (see `ci` below).
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
@@ -17,7 +18,12 @@ repos:
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.17.7
     hooks:
+      # Python files only: by default the hooks also reach into the code blocks of
+      # Markdown files, which would reflow the aligned snippets in the README and docs.
       - id: ruff-check
+        types_or: [python, pyi]
+      - id: ruff-format
+        types_or: [python, pyi]
 
 # Report on PRs instead of pushing fix commits onto contributors' branches.
 ci:
