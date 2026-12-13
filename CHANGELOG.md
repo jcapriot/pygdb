@@ -21,6 +21,17 @@ from there.
   count, and there it is the low half of the fiducial increment, which
   reads negative for 0.1.
 
+### Removed
+
+- **Breaking:** `BlobHeader.scale`. It was the float64 at `+32`, read as a
+  scale factor, but in a plain blob that is the fiducial increment and in a
+  compressed blob the fiducial start. Use `BlobHeader.fid_start` and
+  `fid_increment`. Nothing in the reader applied it.
+- No more `manylinux` i686 (32-bit Linux) wheels. numpy publishes none, so
+  each build's import test had to compile numpy from source. 32-bit Linux
+  installs now build from the source distribution (needs a Rust toolchain).
+  Windows x86 wheels are unchanged.
+
 ### Added
 
 - `GDB.fiducial(line, channel)`: the fiducial start and increment the file

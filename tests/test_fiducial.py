@@ -47,7 +47,6 @@ def test_compressed_blob_fiducial_pair_at_plus_32():
     blob = _parse_blob_header(raw[:BLOB_HEADER_SIZE], 0)
     assert blob.fid_start == 58272.8
     assert blob.fid_increment == 0.1
-    assert blob.scale == 58272.8          # the older field reads +32 for every blob class
 
 
 def test_administrative_blob_has_no_fiducial_pair():
