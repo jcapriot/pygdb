@@ -125,10 +125,6 @@ testpaths = ["tests"]
 # module doc for what's actually shipped.
 [tool.cibuildwheel]
 build = "cp312-* cp314t-* cp315t-*"
-# Rust has no Cargo for musllinux 32-bit -- the one combination in this
-# matrix that's simply not buildable (confirmed in cibuildwheel's own
-# docs), not a gap in this config.
-skip = ["*-musllinux_i686"]
 test-command = "python -c \"import pygdb; from pygdb import _native; print('native backend:', _native.ping())\""
 # cibuildwheel's default (`abi3audit --strict --report {abi3_wheel}`)
 # runs on any wheel with an abi3 tag in its filename -- which per its
@@ -156,14 +152,16 @@ audit-command = "python -c \"import subprocess, sys; p = sys.argv[1]; (print(f'c
 # weaker Rust *host*-toolchain support than they do as compile targets,
 # and armv7l-under-QEMU is flaky enough that even numpy's own
 # cibuildwheel config skips ppc64le/s390x and doesn't attempt armv7l
-# either. x86_64/i686 run natively on ubuntu-latest (i686 is multilib on
-# the same x86_64 host, not actually a foreign arch); aarch64 runs
-# natively on ubuntu-24.04-arm (a real aarch64 host, GA and free for
-# public repos as of 2026) -- see .github/workflows/wheels.yml, which
-# overrides this per-runner via CIBW_ARCHS.
+# either. i686 is not built either: numpy publishes no manylinux i686
+# wheels, so each i686 build's import test had to compile numpy from
+# source (about 10 minutes per build). x86_64 runs natively on
+# ubuntu-latest, and aarch64 runs natively on ubuntu-24.04-arm (a real
+# aarch64 host, GA and free for public repos as of 2026) -- see
+# .github/workflows/wheels.yml, which overrides this per-runner via
+# CIBW_ARCHS.
 before-all = "curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable --profile minimal"
 environment = { PATH = "$HOME/.cargo/bin:$PATH" }
-archs = ["x86_64", "i686", "aarch64"]
+archs = ["x86_64", "aarch64"]
 
 [tool.cibuildwheel.macos]
 # Full set for reference/local use -- .github/workflows/wheels.yml
