@@ -4303,3 +4303,63 @@ analysis with this reader only; no Geosoft software involved.
    defaults byte-identical to before; one skip-safe corpus test,
    `test_fiducial_pair_decodes_on_every_modern_data_blob`. Full suite: 252
    passed, 52 skipped (no local `samples/`), pure-Python path.
+
+## Session 18 -- the fiducial pair against the public corpus (2026-12-12)
+
+Prompted by reviewing an outside contribution (the Session 17 fiducial
+start/increment finding, made on privately held files): do our own files
+agree with it? Byte-level and decoded-value checks with this reader only;
+no Geosoft software involved. The corpus is every `.gdb` under `samples/`
+(blob counts below are over all of them: 112,185 plain, class 200; 27,932
+compressed, class 202; 2,831 administrative, class 100).
+
+1. **Ran the contribution's corpus test.** It failed on 110 blobs, all in
+   `Brunt_mag_2017.gdb` (plain, class 200, blob indexes 18, 19, 118, 119,
+   ... , i.e. two channels on each of 55 lines). Header of the first:
+   `cccc00ff 01000000 01000000 12000000 00000080 c8000000 176e05b5b5b893c6
+   176e05b5b5b893c6 00000000 05000000`. `+40` (row count) is 0, `+44` is
+   the type code 5, and both float64s at `+24`/`+32` are -1e32, the
+   format's dummy value (docs/spec.md section 4). So an empty plain blob (row count 0) holds the dummy
+   in the pair, not a real start and increment. The reader returns `None`
+   for it (an increment that isn't positive), which is right, and the
+   corpus test now skips `row_count == 0` plain blobs.
+2. **Plain blobs, the pair at `+24`/`+32`.** 112,041 non-empty plain data
+   blobs in 42 files carry a pair. The increment is exactly 1.0 on every
+   one, so the corpus can't test it. The start is finite on every one,
+   0.0 on 106,304 of them and a non-zero whole number on the rest (299
+   distinct values, in 9 files, e.g. 375720 in `DB_EM_293.gdb`, 28925 in
+   `Area_I1_airborne_MAG_2020.gdb`, 758/77/0 in
+   `HawthorneGrav_wMasks_MF20240116.gdb`). On every one of the 4,749 lines
+   with such blobs, every channel's start is the same number (301 of those
+   lines have a non-zero shared start: all 20 channels of line `L1413` in
+   `DB_EM_293.gdb` read 375720). A per-line constant that agrees across
+   dozens of channels is a real field of the line's data, not noise.
+3. **Tried to tie the plain start to decoded values, and could not.** No
+   plain blob's channel equals `start + k x increment` on every row (0 of
+   105,086 one-dimensional numeric blobs whose decoded length matches the
+   row count), and no channel's first value equals the start either,
+   except 31 blobs in one file (`AG106386_Northern Georgetown_Conductivity.gdb`),
+   which is a coincidence of large whole-number values, not a pattern.
+   The corpus has no sequential index channel in a plain file, so what the
+   plain start *means* (a fiducial in a survey-wide numbering, here) stays
+   unverified by values.
+4. **Compressed blobs, the pair at `+32`/`+40`: independent confirmation.**
+   Of the 27,932 compressed blobs, 26,844 have increment 1.0 and 1,088 have
+   0.125. All 1,088 are in `DB_Mag_1212.gdb` (448 blobs, 28 lines) and
+   `DB_Mag_1213.gdb` (640 blobs, 40 lines), both `DB_COMP_SPEED`
+   (`comp_level` 1). Each line has 16 compressed channels sharing one start
+   and one increment. The channel named `FIDUCIAL` (named only to say which
+   one; the match below is on values) equals `start + k x 0.125` exactly,
+   `np.array_equal`, on all 68 lines (28 + 40), and its first value is the
+   line's start (47, 462, 877, 1301, ... , whole numbers). That is the
+   Session 17 reading of the compressed pair, reproduced on files that
+   weren't part of it. It also explains why the corpus never hit the
+   `+40` row-count bug: 0.125 is a whole binary fraction, so the low half
+   of its float64 is 0, which reads as a row count of 0.
+5. **The "scale factor" is gone from the blob header.** The float64 at
+   plain `+32` and compressed `+40` is the increment, so 1.0 there was the
+   default step, never a scale (the 0.125 files decode correctly with no
+   scaling). The channel record's `+108` float64 (section 3.1, also 1.0 on
+   all 1,247 channels) was described as matching this "scale factor"
+   convention; that support is now gone. It stays [UNKNOWN]: no real
+   channel has a non-1.0 value there, and `pygdb.unseen` still flags one.
