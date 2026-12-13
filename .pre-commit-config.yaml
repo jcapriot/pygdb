@@ -1,6 +1,7 @@
-# Checks only, nothing that rewrites files: the docs, the spec and the
-# provenance notes have deliberate trailing spaces and mixed line endings,
-# so whitespace fixers would churn them. pre-commit.ci runs this on PRs.
+# The hooks from pre-commit-hooks only check, nothing there rewrites files:
+# the docs, the spec and the provenance notes have deliberate trailing
+# spaces, so whitespace fixers would churn them. pre-commit.ci runs this
+# on PRs.
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
@@ -12,3 +13,12 @@ repos:
       - id: check-added-large-files
       - id: mixed-line-ending
         args: [--fix=no]
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.7
+    hooks:
+      - id: ruff-check
+
+# Report on PRs instead of pushing fix commits onto contributors' branches.
+ci:
+  autofix_prs: false

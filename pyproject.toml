@@ -110,6 +110,13 @@ strip = true
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 
+# ruff's own default rule set (no `select`, no line length) is the
+# standard here. The provenance scripts are the historical research
+# record behind docs/provenance/ and are kept exactly as they were run.
+[tool.ruff]
+target-version = "py312"
+extend-exclude = ["docs/provenance/scripts"]
+
 # cibuildwheel builds the wheel matrix described in
 # docs/contributing.md's packaging notes: one `abi3` wheel per platform
 # covering every non-free-threaded CPython >=3.12 (from the cp312 build,
