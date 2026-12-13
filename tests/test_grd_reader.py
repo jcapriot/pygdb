@@ -29,7 +29,9 @@ def test_compressed_grid_roundtrip_matches_uncompressed(tmp_path):
     uncompressed_path = tmp_path / "plain.grd"
     compressed_path = tmp_path / "compressed.grd"
     uncompressed_path.write_bytes(build_grd_uncompressed(values, shape_e=5, shape_v=4))
-    compressed_path.write_bytes(build_grd_compressed(values, shape_e=5, shape_v=4, vectors_per_block=2))
+    compressed_path.write_bytes(
+        build_grd_compressed(values, shape_e=5, shape_v=4, vectors_per_block=2)
+    )
 
     header_u, values_u = read_grd(str(uncompressed_path))
     header_c, values_c = read_grd(str(compressed_path))
@@ -48,6 +50,7 @@ def test_read_grd_too_short_raises(tmp_path):
 def test_parse_header_rejects_unrecognized_element_size():
     header_bytes = bytearray(512)
     import struct
+
     struct.pack_into("<5i", header_bytes, 0, 3, 0, 1, 1, 1)  # ES=3 isn't valid
     with pytest.raises(NotImplementedError):
         parse_header(bytes(header_bytes))

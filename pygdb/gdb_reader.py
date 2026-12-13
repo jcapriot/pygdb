@@ -99,11 +99,13 @@ MAGIC = b"!CBD"
 # The 16-byte header opening was found byte-identical across both real
 # sample files (Magnetic_Data.gdb and Radiometric_Data.gdb) -- see
 # docs/provenance/notes.md 6.1. Treated here as a fixed format/version signature.
-HEADER_SIGNATURE = bytes.fromhex("21434244000000000000021008010000".replace(" ", ""))[:16]
+HEADER_SIGNATURE = bytes.fromhex("21434244000000000000021008010000".replace(" ", ""))[
+    :16
+]
 
 SYMBOL_RECORD_SIZE = 128  # [CONFIRMED] -- constant stride of every symbol
-                          # table record (channel, line, and user records
-                          # all observed at this stride)
+# table record (channel, line, and user records
+# all observed at this stride)
 
 # Vendor-published GX type codes (geosoft/gxapi/__init__.py). Positive
 # values only here -- negative values in a channel record instead mean
@@ -129,16 +131,16 @@ GS_TYPE_NAMES = {
 # byte-width math (struct.calcsize), independent of whichever decode
 # strategy actually reads the bytes.
 GS_TYPE_STRUCT = {
-    0: "b",   # GS_BYTE (signed, per GS_S1* constants)
-    1: "H",   # GS_USHORT
-    2: "h",   # GS_SHORT
-    3: "i",   # GS_LONG
-    4: "f",   # GS_FLOAT
-    5: "d",   # GS_DOUBLE
-    6: "B",   # GS_UBYTE
-    7: "I",   # GS_ULONG
-    8: "q",   # GS_LONG64
-    9: "Q",   # GS_ULONG64
+    0: "b",  # GS_BYTE (signed, per GS_S1* constants)
+    1: "H",  # GS_USHORT
+    2: "h",  # GS_SHORT
+    3: "i",  # GS_LONG
+    4: "f",  # GS_FLOAT
+    5: "d",  # GS_DOUBLE
+    6: "B",  # GS_UBYTE
+    7: "I",  # GS_ULONG
+    8: "q",  # GS_LONG64
+    9: "Q",  # GS_ULONG64
 }
 
 # Little-endian numpy dtype strings for each GS_* type (explicit `<`
@@ -148,16 +150,16 @@ GS_TYPE_STRUCT = {
 # for `np.frombuffer`; `GS_TYPE_STRUCT` above is kept separately since
 # `_element_width` only needs a byte count, not a full dtype.
 GS_TYPE_NUMPY_DTYPE = {
-    0: "<i1",   # GS_BYTE (signed)
-    1: "<u2",   # GS_USHORT
-    2: "<i2",   # GS_SHORT
-    3: "<i4",   # GS_LONG
-    4: "<f4",   # GS_FLOAT
-    5: "<f8",   # GS_DOUBLE
-    6: "<u1",   # GS_UBYTE
-    7: "<u4",   # GS_ULONG
-    8: "<i8",   # GS_LONG64
-    9: "<u8",   # GS_ULONG64
+    0: "<i1",  # GS_BYTE (signed)
+    1: "<u2",  # GS_USHORT
+    2: "<i2",  # GS_SHORT
+    3: "<i4",  # GS_LONG
+    4: "<f4",  # GS_FLOAT
+    5: "<f8",  # GS_DOUBLE
+    6: "<u1",  # GS_UBYTE
+    7: "<u4",  # GS_ULONG
+    8: "<i8",  # GS_LONG64
+    9: "<u8",  # GS_ULONG64
 }
 
 # Vendor-published per-type "dummy"/no-data sentinel (docs/spec.md
@@ -178,16 +180,16 @@ GS_TYPE_NUMPY_DTYPE = {
 # these dummies from, apparently never use 8-byte elements in practice,
 # so there's been no real data to check codes 8-9 against yet either.
 GS_TYPE_DUMMY_VALUE = {
-    0: -127,           # GS_BYTE / GS_S1DM
-    1: 65535,          # GS_USHORT / GS_U2DM
-    2: -32767,         # GS_SHORT / GS_S2DM
-    3: -2147483647,    # GS_LONG / GS_S4DM (== iDUMMY)
-    4: -1.0e32,        # GS_FLOAT / GS_R4DM (== rDUMMY)
-    5: -1.0e32,        # GS_DOUBLE / GS_R8DM (== rDUMMY)
-    6: 255,            # GS_UBYTE / GS_U1DM
-    7: 4294967295,     # GS_ULONG / GS_U4DM -- [LIKELY], see above
-    8: -(2 ** 63),     # GS_LONG64 / GS_S8DM -- [LIKELY], see above
-    9: 2 ** 64 - 1,    # GS_ULONG64 / GS_U8DM -- [LIKELY], see above
+    0: -127,  # GS_BYTE / GS_S1DM
+    1: 65535,  # GS_USHORT / GS_U2DM
+    2: -32767,  # GS_SHORT / GS_S2DM
+    3: -2147483647,  # GS_LONG / GS_S4DM (== iDUMMY)
+    4: -1.0e32,  # GS_FLOAT / GS_R4DM (== rDUMMY)
+    5: -1.0e32,  # GS_DOUBLE / GS_R8DM (== rDUMMY)
+    6: 255,  # GS_UBYTE / GS_U1DM
+    7: 4294967295,  # GS_ULONG / GS_U4DM -- [LIKELY], see above
+    8: -(2**63),  # GS_LONG64 / GS_S8DM -- [LIKELY], see above
+    9: 2**64 - 1,  # GS_ULONG64 / GS_U8DM -- [LIKELY], see above
 }
 
 DB_CHAN_FORMAT_NAMES = {
@@ -302,7 +304,9 @@ class ChannelRecord:
     @property
     def format_name(self) -> str:
         """str: Human-readable display-format name (a `DB_CHAN_FORMAT_*` name)."""
-        return DB_CHAN_FORMAT_NAMES.get(self.format_code, f"unknown({self.format_code})")
+        return DB_CHAN_FORMAT_NAMES.get(
+            self.format_code, f"unknown({self.format_code})"
+        )
 
     @property
     def is_array(self) -> bool:
@@ -482,9 +486,16 @@ def header_fields(data: bytes) -> dict:
     (`DB_COMP_SIZE`) IS confirmed real zlib.
     """
     result = {}
-    for name, offset in (("chans_max", 24), ("blobs_max", 28), ("lines_max", 36),
-                          ("users_max", 40), ("index_slots", 44), ("data_slots", 48),
-                          ("page_size", 100), ("comp_level", 120)):
+    for name, offset in (
+        ("chans_max", 24),
+        ("blobs_max", 28),
+        ("lines_max", 36),
+        ("users_max", 40),
+        ("index_slots", 44),
+        ("data_slots", 48),
+        ("page_size", 100),
+        ("comp_level", 120),
+    ):
         try:
             result[name] = struct.unpack_from("<i", data, offset)[0]
         except struct.error:
@@ -507,9 +518,14 @@ def _parse_channel_record(data: bytes, rec_start: int, index: int) -> ChannelRec
     format_code = struct.unpack_from("<h", raw, 92)[0]
     array_width = struct.unpack_from("<h", raw, 118)[0]
     return ChannelRecord(
-        index=index, offset=rec_start, name=name,
-        dtype_code=dtype_code, format_code=format_code, raw=raw,
-        array_width=array_width, array_basetype_code=array_basetype_code,
+        index=index,
+        offset=rec_start,
+        name=name,
+        dtype_code=dtype_code,
+        format_code=format_code,
+        raw=raw,
+        array_width=array_width,
+        array_basetype_code=array_basetype_code,
         name_is_clean=is_clean,
     )
 
@@ -636,12 +652,16 @@ def read_channels(path: str) -> list[ChannelRecord]:
         # field (offset 104, currently [UNKNOWN]) is confirmed.
         header = f.read(4096)
         if not check_magic(header):
-            _warn(f"{path}: does not start with the expected '!CBD' magic -- "
-                  f"not a recognized .gdb file, returning no channels")
+            _warn(
+                f"{path}: does not start with the expected '!CBD' magic -- "
+                f"not a recognized .gdb file, returning no channels"
+            )
             return []
         fields = header_fields(header)
         if fields["chans_max"] is None:
-            _warn(f"{path}: header too short to read chans_max -- returning no channels")
+            _warn(
+                f"{path}: header too short to read chans_max -- returning no channels"
+            )
             return []
 
         f.seek(0, 2)
@@ -656,8 +676,10 @@ def read_channels(path: str) -> list[ChannelRecord]:
     try:
         table_start = find_channel_table(data)
     except ValueError as e:
-        _warn(f"{path}: could not locate the channel symbol table ({e}) -- "
-              f"returning no channels")
+        _warn(
+            f"{path}: could not locate the channel symbol table ({e}) -- "
+            f"returning no channels"
+        )
         return []
     chans_max = fields["chans_max"]
 
@@ -694,17 +716,22 @@ def read_channels(path: str) -> list[ChannelRecord]:
     unseen.check_channels(path, channels)
     if fields["users_max"] is not None:
         # The user table directly follows the channel table (docs/spec.md section 2.1).
-        unseen.check_users(path, data, table_start + chans_max * SYMBOL_RECORD_SIZE, fields["users_max"])
+        unseen.check_users(
+            path,
+            data,
+            table_start + chans_max * SYMBOL_RECORD_SIZE,
+            fields["users_max"],
+        )
     return channels
 
 
 DB_CATEGORY_LINE_NAMES = {
-    100: "NORMAL",   # DB_CATEGORY_LINE_NORMAL / DB_CATEGORY_LINE_FLIGHT (same value)
-    200: "GROUP",    # DB_CATEGORY_LINE_GROUP
+    100: "NORMAL",  # DB_CATEGORY_LINE_NORMAL / DB_CATEGORY_LINE_FLIGHT (same value)
+    200: "GROUP",  # DB_CATEGORY_LINE_GROUP
 }
 
 _LINE_TABLE_EMPTY_CATEGORY = 65536  # [CONFIRMED] sentinel seen on unused line-table
-                                     # capacity slots -- docs/spec.md section 3.2
+# capacity slots -- docs/spec.md section 3.2
 
 _NAME_LIKE_RE = re.compile(rb"[\x20-\x7e]{1,63}\x00")
 
@@ -761,7 +788,9 @@ class LineRecord:
         """str: Human-readable category name (a `DB_CATEGORY_LINE_*` name)."""
         if self.category_code is None:
             return "unknown"
-        return DB_CATEGORY_LINE_NAMES.get(self.category_code, f"unknown({self.category_code})")
+        return DB_CATEGORY_LINE_NAMES.get(
+            self.category_code, f"unknown({self.category_code})"
+        )
 
 
 def _parse_line_record(data: bytes, rec_start: int, index: int) -> LineRecord:
@@ -772,12 +801,18 @@ def _parse_line_record(data: bytes, rec_start: int, index: int) -> LineRecord:
     except struct.error:
         category_code = None
     return LineRecord(
-        index=index, offset=rec_start, name=name,
-        category_code=category_code, raw=raw, name_is_clean=is_clean,
+        index=index,
+        offset=rec_start,
+        name=name,
+        category_code=category_code,
+        raw=raw,
+        name_is_clean=is_clean,
     )
 
 
-def find_line_table(data: bytes, search_window: tuple[int, int | None] = (128, None)) -> int:
+def find_line_table(
+    data: bytes, search_window: tuple[int, int | None] = (128, None)
+) -> int:
     """
     Locate the start of the line symbol table.
 
@@ -871,7 +906,7 @@ def find_line_table(data: bytes, search_window: tuple[int, int | None] = (128, N
 
 
 _LINE_TABLE_GAP = 24  # [CONFIRMED] bytes between the end of the line table and the
-                      # channel table -- docs/spec.md section 2.1
+# channel table -- docs/spec.md section 2.1
 
 
 def exact_line_table_start(data: bytes, lines_max: int | None) -> int | None:
@@ -919,7 +954,11 @@ def exact_line_table_start(data: bytes, lines_max: int | None) -> int | None:
         return None
     for i in range(lines_max):
         rec = _parse_line_record(data, start + i * SYMBOL_RECORD_SIZE, i)
-        if rec.name and rec.name_is_clean and rec.category_code in DB_CATEGORY_LINE_NAMES:
+        if (
+            rec.name
+            and rec.name_is_clean
+            and rec.category_code in DB_CATEGORY_LINE_NAMES
+        ):
             return start
     return None
 
@@ -996,14 +1035,20 @@ def _read_lines(path: str) -> tuple[list[LineRecord], bool]:
     with open(path, "rb") as f:
         header = f.read(4096)
         if not check_magic(header):
-            _warn(f"{path}: does not start with the expected '!CBD' magic -- "
-                  f"not a recognized .gdb file, returning no lines")
+            _warn(
+                f"{path}: does not start with the expected '!CBD' magic -- "
+                f"not a recognized .gdb file, returning no lines"
+            )
             return [], False
         blob_start = blob_region_start(header)
         f.seek(0, 2)
         size = f.tell()
         f.seek(0)
-        read_size = blob_start if (blob_start is not None and 0 < blob_start <= size) else min(size, 20_000_000)
+        read_size = (
+            blob_start
+            if (blob_start is not None and 0 < blob_start <= size)
+            else min(size, 20_000_000)
+        )
         data = f.read(read_size)
 
     lines_max = header_fields(header).get("lines_max")
@@ -1012,7 +1057,11 @@ def _read_lines(path: str) -> tuple[list[LineRecord], bool]:
         lines = []
         for i in range(lines_max):
             rec = _parse_line_record(data, exact_start + i * SYMBOL_RECORD_SIZE, i)
-            if rec.name and rec.name_is_clean and rec.category_code in DB_CATEGORY_LINE_NAMES:
+            if (
+                rec.name
+                and rec.name_is_clean
+                and rec.category_code in DB_CATEGORY_LINE_NAMES
+            ):
                 lines.append(rec)
         unseen.check_lines(path, data, lines)
         return lines, True
@@ -1020,8 +1069,10 @@ def _read_lines(path: str) -> tuple[list[LineRecord], bool]:
     try:
         table_start = find_line_table(data, search_window=(128, len(data)))
     except ValueError as e:
-        _warn(f"{path}: could not locate the line symbol table ({e}) -- "
-              f"returning no lines")
+        _warn(
+            f"{path}: could not locate the line symbol table ({e}) -- "
+            f"returning no lines"
+        )
         return [], False
 
     lines = []
@@ -1033,7 +1084,11 @@ def _read_lines(path: str) -> tuple[list[LineRecord], bool]:
             break
         rec = _parse_line_record(data, rec_start, i)
         i += 1
-        if rec.name and rec.name_is_clean and rec.category_code in DB_CATEGORY_LINE_NAMES:
+        if (
+            rec.name
+            and rec.name_is_clean
+            and rec.category_code in DB_CATEGORY_LINE_NAMES
+        ):
             lines.append(rec)
             consecutive_bad = 0
         elif not rec.name and rec.name_is_clean:
@@ -1195,11 +1250,16 @@ def _parse_blob_header(raw: bytes, offset: int) -> BlobHeader | None:
     gs_type_code = struct.unpack_from("<i", raw, 44)[0]
     fid_start, fid_increment = _parse_fiducial(raw, reserved_200)
     return BlobHeader(
-        offset=offset, n_pages=n_pages, n_pages_dup=n_pages_dup,
-        blob_index=blob_index, timestamp=timestamp,
-        reserved_200=reserved_200, row_count=row_count,
+        offset=offset,
+        n_pages=n_pages,
+        n_pages_dup=n_pages_dup,
+        blob_index=blob_index,
+        timestamp=timestamp,
+        reserved_200=reserved_200,
+        row_count=row_count,
         gs_type_code=gs_type_code,
-        fid_start=fid_start, fid_increment=fid_increment,
+        fid_start=fid_start,
+        fid_increment=fid_increment,
     )
 
 
@@ -1280,7 +1340,7 @@ def _next_blob_page(f: BinaryIO, start: int, page_size: int, size: int) -> int |
         if not buf:
             return None
         for i in range(0, len(buf), page_size):
-            if buf[i:i + 4] == BLOB_MAGIC and pos + i + BLOB_HEADER_SIZE <= size:
+            if buf[i : i + 4] == BLOB_MAGIC and pos + i + BLOB_HEADER_SIZE <= size:
                 return pos + i
         pos += len(buf)
     return None
@@ -1347,13 +1407,16 @@ def iter_blobs(path: str, max_blobs: int | None = None):
     with open(path, "rb") as f:
         header = f.read(128)
         if not check_magic(header):
-            _warn(f"{path}: does not start with the expected '!CBD' magic -- "
-                  f"no blobs to walk")
+            _warn(
+                f"{path}: does not start with the expected '!CBD' magic -- "
+                f"no blobs to walk"
+            )
             return
         off = blob_region_start(header)
         if off is None:
-            _warn(f"{path}: could not determine the blob region start -- "
-                  f"no blobs to walk")
+            _warn(
+                f"{path}: could not determine the blob region start -- no blobs to walk"
+            )
             return
         page_size = struct.unpack_from("<i", header, 100)[0]
         f.seek(0, 2)
@@ -1429,8 +1492,14 @@ def iter_blobs(path: str, max_blobs: int | None = None):
             n += 1
         if skipped_runs:
             pages = sum(count for _start, count in skipped_runs)
-            runs = ", ".join(f"{count} at offset {start}" for start, count in skipped_runs[:5])
-            more = f" and {len(skipped_runs) - 5} more run(s)" if len(skipped_runs) > 5 else ""
+            runs = ", ".join(
+                f"{count} at offset {start}" for start, count in skipped_runs[:5]
+            )
+            more = (
+                f" and {len(skipped_runs) - 5} more run(s)"
+                if len(skipped_runs) > 5
+                else ""
+            )
             _warn(
                 f"{path}: skipped {pages} page(s) of the blob region that do not "
                 f"start a blob ({runs}{more}) and resumed the chain walk after "
@@ -1469,7 +1538,9 @@ def iter_blobs(path: str, max_blobs: int | None = None):
             )
 
 
-def find_blob(path: str, line_slot: int, channel_slot: int, chans_max: int | None = None) -> BlobHeader | None:
+def find_blob(
+    path: str, line_slot: int, channel_slot: int, chans_max: int | None = None
+) -> BlobHeader | None:
     """
     Locate the blob for a specific (line, channel) pair.
 
@@ -1510,8 +1581,10 @@ def find_blob(path: str, line_slot: int, channel_slot: int, chans_max: int | Non
         with open(path, "rb") as f:
             header = f.read(128)
         if not check_magic(header):
-            _warn(f"{path}: does not start with the expected '!CBD' magic -- "
-                  f"cannot determine chans_max, blob not found")
+            _warn(
+                f"{path}: does not start with the expected '!CBD' magic -- "
+                f"cannot determine chans_max, blob not found"
+            )
             return None
         try:
             chans_max = struct.unpack_from("<i", header, 24)[0]
@@ -1525,8 +1598,12 @@ def find_blob(path: str, line_slot: int, channel_slot: int, chans_max: int | Non
     return None
 
 
-DIRECTORY_OFFSET = 280  # [CONFIRMED] first blob-directory slot -- docs/spec.md section 2.2
-_DIRECTORY_SLOT_DTYPE = np.dtype([("word", "<u4"), ("n_pages", "<u2")])  # 6 bytes, unaligned
+DIRECTORY_OFFSET = (
+    280  # [CONFIRMED] first blob-directory slot -- docs/spec.md section 2.2
+)
+_DIRECTORY_SLOT_DTYPE = np.dtype(
+    [("word", "<u4"), ("n_pages", "<u2")]
+)  # 6 bytes, unaligned
 # A live entry's 32-bit word has the 0x80000000 bit set; the 0x40000000
 # bit flips each time the blob is rewritten (docs/spec.md section 2.2), so
 # the top nibble is 0x8 or 0xC. The remaining 30 bits are the start page.
@@ -1575,7 +1652,9 @@ class BlobDirectory:
     data_slots: int
     entries: dict
 
-    def resolve(self, blob_index: int, blobs_by_offset: dict, first_offset: int, page_size: int):
+    def resolve(
+        self, blob_index: int, blobs_by_offset: dict, first_offset: int, page_size: int
+    ):
         """
         Look up the live blob for `blob_index`.
 
@@ -1611,7 +1690,9 @@ class BlobDirectory:
         word, n_pages = entry
         if not word & _DIRECTORY_LIVE_BIT:
             return DIRECTORY_INVALID, None
-        blob = blobs_by_offset.get(first_offset + (word & _DIRECTORY_PAGE_MASK) * page_size)
+        blob = blobs_by_offset.get(
+            first_offset + (word & _DIRECTORY_PAGE_MASK) * page_size
+        )
         if blob is None or blob.blob_index != blob_index or blob.n_pages != n_pages:
             return DIRECTORY_INVALID, None
         return DIRECTORY_LIVE, blob
@@ -1648,14 +1729,20 @@ def read_blob_directory(path: str) -> BlobDirectory | None:
             return None
         fields = header_fields(header)
         chans_max, lines_max, data_slots, page_size = (
-            fields["chans_max"], fields["lines_max"], fields["data_slots"], fields["page_size"],
+            fields["chans_max"],
+            fields["lines_max"],
+            fields["data_slots"],
+            fields["page_size"],
         )
         if None in (chans_max, lines_max, data_slots, page_size):
             return None
         blob_start = blob_region_start(header)
         if (
-            blob_start is None or data_slots <= 0 or data_slots != lines_max * chans_max
-            or DIRECTORY_OFFSET + data_slots * _DIRECTORY_SLOT_DTYPE.itemsize > blob_start
+            blob_start is None
+            or data_slots <= 0
+            or data_slots != lines_max * chans_max
+            or DIRECTORY_OFFSET + data_slots * _DIRECTORY_SLOT_DTYPE.itemsize
+            > blob_start
         ):
             return None
         f.seek(DIRECTORY_OFFSET)
@@ -1721,7 +1808,12 @@ def read_blob_symbols(path: str) -> dict[int, str] | None:
             return None
         fields = header_fields(header)
         blobs_max, index_slots = fields["blobs_max"], fields["index_slots"]
-        if blobs_max is None or index_slots is None or blobs_max <= 0 or index_slots <= 0:
+        if (
+            blobs_max is None
+            or index_slots is None
+            or blobs_max <= 0
+            or index_slots <= 0
+        ):
             return None
         blob_start = blob_region_start(header)
         start = DIRECTORY_OFFSET + index_slots * _DIRECTORY_SLOT_DTYPE.itemsize
@@ -1734,8 +1826,11 @@ def read_blob_symbols(path: str) -> dict[int, str] | None:
         return None
     symbols = {}
     for slot in range(blobs_max):
-        rec = raw[slot * SYMBOL_RECORD_SIZE:(slot + 1) * SYMBOL_RECORD_SIZE]
-        if struct.unpack_from("<i", rec, _BLOB_SYMBOL_CATEGORY_OFFSET)[0] != _DB_CATEGORY_BLOB_NORMAL:
+        rec = raw[slot * SYMBOL_RECORD_SIZE : (slot + 1) * SYMBOL_RECORD_SIZE]
+        if (
+            struct.unpack_from("<i", rec, _BLOB_SYMBOL_CATEGORY_OFFSET)[0]
+            != _DB_CATEGORY_BLOB_NORMAL
+        ):
             continue
         name, is_clean = _read_name(rec, 0)
         if name and is_clean:
@@ -1769,7 +1864,9 @@ def _element_width(channel: ChannelRecord) -> int | None:
     return struct.calcsize(fmt) if fmt is not None else None
 
 
-def _decode_numeric_or_string(raw: bytes, channel: ChannelRecord, row_count: int | None = None):
+def _decode_numeric_or_string(
+    raw: bytes, channel: ChannelRecord, row_count: int | None = None
+):
     """
     Interpret a raw byte buffer as `channel`'s known type.
 
@@ -1949,7 +2046,9 @@ def _decode_numeric_or_string(raw: bytes, channel: ChannelRecord, row_count: int
                 arr = np.frombuffer(ucs4, dtype=f"<U{max_len}")
         else:
             values = [
-                raw[i * width : (i + 1) * width].split(b"\x00")[0].decode("ascii", errors="replace")
+                raw[i * width : (i + 1) * width]
+                .split(b"\x00")[0]
+                .decode("ascii", errors="replace")
                 for i in range(n)
             ]
             # Size the dtype to the longest *decoded* record, not `width`
@@ -2045,9 +2144,14 @@ def _read_writable(f: BinaryIO, n: int) -> bytearray:
     return buf
 
 
-def read_blob_values(path: str, blob: BlobHeader, channel: ChannelRecord,
-                      comp_level: int = 0, page_size: int | None = None,
-                      file: BinaryIO | None = None):
+def read_blob_values(
+    path: str,
+    blob: BlobHeader,
+    channel: ChannelRecord,
+    comp_level: int = 0,
+    page_size: int | None = None,
+    file: BinaryIO | None = None,
+):
     """
     Decode a found blob's real row data.
 
@@ -2343,7 +2447,9 @@ if __name__ == "__main__":
 
     channels = read_channels(path)
     print(f"\n{len(channels)} channel(s) found:\n")
-    print(f"{'#':>3} {'name':30s} {'type':16s} {'format':8s} {'width':>5s} {'basetype':13s}")
+    print(
+        f"{'#':>3} {'name':30s} {'type':16s} {'format':8s} {'width':>5s} {'basetype':13s}"
+    )
     for c in channels:
         width = f"{c.array_width}*" if c.is_array else str(c.array_width)
         print(
@@ -2352,7 +2458,9 @@ if __name__ == "__main__":
         )
     n_array = sum(1 for c in channels if c.is_array)
     if n_array:
-        print(f"\n({n_array} of {len(channels)} channels are VA/array channels, marked with '*' in width)")
+        print(
+            f"\n({n_array} of {len(channels)} channels are VA/array channels, marked with '*' in width)"
+        )
 
     by_slot = {c.index: c for c in channels}
     comp_level = fields["comp_level"]
@@ -2373,8 +2481,9 @@ if __name__ == "__main__":
         # it warns (GDBParseWarning) and returns an empty array instead, so a
         # plain empty-result check is all that's needed here; no try/except
         # required.
-        values = read_blob_values(path, blob, chan, comp_level=comp_level,
-                                   page_size=fields["page_size"])
+        values = read_blob_values(
+            path, blob, chan, comp_level=comp_level, page_size=fields["page_size"]
+        )
         if len(values) == 0:
             continue
         print(

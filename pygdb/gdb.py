@@ -310,7 +310,8 @@ class GDB:
         if self._coordinate_channels is None:
             max_real_line_slot = max((line.index for line in self.lines), default=-1)
             self._coordinate_channels = find_channel_roles(
-                self.path, max_real_line_slot=max_real_line_slot,
+                self.path,
+                max_real_line_slot=max_real_line_slot,
                 channel_names=self.channel_names,
             )
         return self._coordinate_channels
@@ -328,7 +329,9 @@ class GDB:
         its nested `MAKER` records, which are `channel_makers`).
         """
         if self._channel_settings is None:
-            self._channel_settings = find_channel_settings(self.path, channels=self.channels)
+            self._channel_settings = find_channel_settings(
+                self.path, channels=self.channels
+            )
         return self._channel_settings
 
     @property
@@ -342,7 +345,9 @@ class GDB:
         `pygdb.registry.find_channel_makers`.
         """
         if self._channel_makers is None:
-            self._channel_makers = find_channel_makers(self.path, channels=self.channels)
+            self._channel_makers = find_channel_makers(
+                self.path, channels=self.channels
+            )
         return self._channel_makers
 
     @property
@@ -373,7 +378,8 @@ class GDB:
         if self._projection_parameters is None:
             max_real_line_slot = max((line.index for line in self.lines), default=-1)
             self._projection_parameters = find_projection_parameters(
-                self.path, max_real_line_slot=max_real_line_slot,
+                self.path,
+                max_real_line_slot=max_real_line_slot,
             )
         return self._projection_parameters
 
@@ -409,7 +415,9 @@ class GDB:
         """list of str: `[l.name for l in self.lines]`."""
         return [l.name for l in self.lines]
 
-    def _nth_by_name(self, by_name: dict[str, list], name: str, occurrence: int, kind: str):
+    def _nth_by_name(
+        self, by_name: dict[str, list], name: str, occurrence: int, kind: str
+    ):
         """
         Shared lookup for the `(name, occurrence)` form.
 
@@ -488,7 +496,9 @@ class GDB:
             _ = self.channels  # populate the cache
         if isinstance(name, tuple):
             actual_name, occurrence = name
-            return self._nth_by_name(self._channels_by_name, actual_name, occurrence, "channel")
+            return self._nth_by_name(
+                self._channels_by_name, actual_name, occurrence, "channel"
+            )
         matches = self._channels_by_name.get(name)
         if not matches:
             raise KeyError(f"{self.path}: no channel named {name!r}")
@@ -536,7 +546,9 @@ class GDB:
             _ = self.lines  # populate the cache
         if isinstance(name, tuple):
             actual_name, occurrence = name
-            return self._nth_by_name(self._lines_by_name, actual_name, occurrence, "line")
+            return self._nth_by_name(
+                self._lines_by_name, actual_name, occurrence, "line"
+            )
         matches = self._lines_by_name.get(name)
         if not matches:
             raise KeyError(f"{self.path}: no line named {name!r}")
@@ -626,7 +638,9 @@ class GDB:
         real_lines = {line.index for line in self.lines}
         directory = read_blob_directory(self.path)
         if directory is None:
-            duplicated = [k for k, v in copies.items() if len(v) > 1 and k[0] in real_lines]
+            duplicated = [
+                k for k, v in copies.items() if len(v) > 1 and k[0] in real_lines
+            ]
             if duplicated:
                 self._warn_pairs(
                     f"{len(duplicated)} (line, channel) pair(s) have more than one blob in the "
@@ -650,7 +664,10 @@ class GDB:
             if line_slot not in real_lines:
                 continue
             status, blob = directory.resolve(
-                line_slot * self.chans_max + channel_slot, by_offset, first_offset, self.page_size,
+                line_slot * self.chans_max + channel_slot,
+                by_offset,
+                first_offset,
+                self.page_size,
             )
             if status == DIRECTORY_LIVE:
                 index[key] = blob
@@ -666,9 +683,14 @@ class GDB:
             for _, channel_slot in skipped:
                 by_channel[channel_slot] = by_channel.get(channel_slot, 0) + 1
             listing = ", ".join(
-                f"{channel_names.get(cs, f'#{cs}')!r} ({n})" for cs, n in sorted(by_channel.items())[:5]
+                f"{channel_names.get(cs, f'#{cs}')!r} ({n})"
+                for cs, n in sorted(by_channel.items())[:5]
             )
-            more = f" and {len(by_channel) - 5} more channel(s)" if len(by_channel) > 5 else ""
+            more = (
+                f" and {len(by_channel) - 5} more channel(s)"
+                if len(by_channel) > 5
+                else ""
+            )
             self._warn_pairs(
                 f"skipped {len(skipped)} (line, channel) blob(s) in {len(by_channel)} channel(s) "
                 f"[{listing}{more}] that the file's blob directory does not list as live. Pass "
@@ -686,7 +708,8 @@ class GDB:
         channel_names = {c.index: c.name for c in self.channels}
         named = [
             f"line {line_names[ls]!r} channel {channel_names.get(cs, f'#{cs}')!r}"
-            for ls, cs in keys if ls in line_names
+            for ls, cs in keys
+            if ls in line_names
         ]
         more = f" and {len(named) - limit} more" if len(named) > limit else ""
         return ", ".join(named[:limit]) + more
@@ -752,7 +775,9 @@ class GDB:
             for l in lines:
                 l.index += best_offset
 
-    def _channels_with_data_on_line(self, line_rec: LineRecord) -> list[tuple[ChannelRecord, BlobHeader]]:
+    def _channels_with_data_on_line(
+        self, line_rec: LineRecord
+    ) -> list[tuple[ChannelRecord, BlobHeader]]:
         """
         Find every channel with real data on `line_rec`.
 
@@ -780,7 +805,8 @@ class GDB:
         """
         index = self._ensure_blob_index()
         return [
-            (c, blob) for c in self.channels
+            (c, blob)
+            for c in self.channels
             if (blob := index.get((line_rec.index, c.index))) is not None
             and _is_data_blob(blob)
         ]
@@ -833,7 +859,8 @@ class GDB:
             return chan_rec, blob
         index = self._ensure_blob_index()
         with_data = [
-            (c, blob) for c in matches
+            (c, blob)
+            for c in matches
             if (blob := index.get((line_rec.index, c.index))) is not None
             and _is_data_blob(blob)
         ]
@@ -926,12 +953,17 @@ class GDB:
         if blob is None:
             return np.array([])
         return read_blob_values(
-            self.path, blob, chan_rec,
-            comp_level=self.comp_level or 0, page_size=self.page_size,
+            self.path,
+            blob,
+            chan_rec,
+            comp_level=self.comp_level or 0,
+            page_size=self.page_size,
             file=self._file,
         )
 
-    def fiducial(self, line: LineRef, channel: ChannelRef) -> tuple[float, float] | None:
+    def fiducial(
+        self, line: LineRef, channel: ChannelRef
+    ) -> tuple[float, float] | None:
         """
         The fiducial start and increment the file records for `channel` on `line`.
 
@@ -1004,7 +1036,8 @@ class GDB:
                 f"channel {chan_rec.name!r} -- this (line, channel) pair "
                 f"was likely never recorded (the format's grid is sparse, "
                 f"docs/spec.md section 1)",
-                GDBParseWarning, stacklevel=3,
+                GDBParseWarning,
+                stacklevel=3,
             )
         return line_rec, chan_rec, blob
 
@@ -1049,13 +1082,18 @@ class GDB:
         line_rec = self._resolve_line(line)
         for c, blob in self._channels_with_data_on_line(line_rec):
             values = read_blob_values(
-                self.path, blob, c,
-                comp_level=self.comp_level or 0, page_size=self.page_size,
+                self.path,
+                blob,
+                c,
+                comp_level=self.comp_level or 0,
+                page_size=self.page_size,
                 file=self._file,
             )
             yield c, values
 
-    def _disambiguate_names(self, line_rec: LineRecord, decoded: list[tuple[ChannelRecord, np.ndarray]]):
+    def _disambiguate_names(
+        self, line_rec: LineRecord, decoded: list[tuple[ChannelRecord, np.ndarray]]
+    ):
         """
         Resolve a stable, file-wide `var_name` for every decoded channel.
 
@@ -1135,7 +1173,8 @@ class GDB:
                     f"occurrence {occurrence} (pass (name, occurrence) to "
                     f"channel() for the same numbering), regardless of "
                     f"whether the others also have data on this line",
-                    GDBParseWarning, stacklevel=3,
+                    GDBParseWarning,
+                    stacklevel=3,
                 )
             else:
                 var_name = c.name
@@ -1250,11 +1289,17 @@ class GDB:
         guess which one(s) you'd want without risking guessing wrong.
         """
         decoded = [
-            (c, read_blob_values(
-                self.path, blob, c,
-                comp_level=self.comp_level or 0, page_size=self.page_size,
-                file=self._file,
-            ))
+            (
+                c,
+                read_blob_values(
+                    self.path,
+                    blob,
+                    c,
+                    comp_level=self.comp_level or 0,
+                    page_size=self.page_size,
+                    file=self._file,
+                ),
+            )
             for c, blob in self._channels_with_data_on_line(line_rec)
         ]
         station_length = max((len(values) for _c, values in decoded), default=0)
@@ -1272,7 +1317,8 @@ class GDB:
                     f"truncated; keeping its own {len(values)}-row dimension "
                     f"{station_dim!r} rather than cutting other channels down "
                     f"to match",
-                    GDBParseWarning, stacklevel=3,
+                    GDBParseWarning,
+                    stacklevel=3,
                 )
 
             dims = (station_dim, f"{var_name}_bin") if c.is_array else (station_dim,)
@@ -1363,11 +1409,17 @@ class GDB:
             if not pairs:
                 continue
             decoded = [
-                (c, read_blob_values(
-                    self.path, blob, c,
-                    comp_level=self.comp_level or 0, page_size=self.page_size,
-                    file=self._file,
-                ))
+                (
+                    c,
+                    read_blob_values(
+                        self.path,
+                        blob,
+                        c,
+                        comp_level=self.comp_level or 0,
+                        page_size=self.page_size,
+                        file=self._file,
+                    ),
+                )
                 for c, blob in pairs
             ]
             row_count = max((len(values) for _c, values in decoded), default=0)
@@ -1393,7 +1445,8 @@ class GDB:
                         f"-- likely truncated; filling the shortfall with "
                         f"{var_name!r}'s dummy/missing value rather than "
                         f"cutting other channels down to match",
-                        GDBParseWarning, stacklevel=2,
+                        GDBParseWarning,
+                        stacklevel=2,
                     )
                 if var_name in ("line", "line_category"):
                     # A real channel can collide with one of the two
@@ -1412,7 +1465,8 @@ class GDB:
                         f"coordinate name this method always adds in "
                         f"whole-file mode -- using {var_name!r} for this "
                         f"channel's own data instead",
-                        GDBParseWarning, stacklevel=2,
+                        GDBParseWarning,
+                        stacklevel=2,
                     )
                 channel_var_names[c] = var_name
                 if c not in channel_line_values:
@@ -1425,12 +1479,17 @@ class GDB:
         for c in channel_order:
             var_name = channel_var_names[c]
             line_values = channel_line_values[c]
-            shape = (n_lines, max_station, c.array_width) if c.is_array else (n_lines, max_station)
+            shape = (
+                (n_lines, max_station, c.array_width)
+                if c.is_array
+                else (n_lines, max_station)
+            )
 
             if c.is_string:
                 fill = ""
                 global_max_len = max(
-                    (v.dtype.itemsize // char_size for _li, v in line_values), default=0,
+                    (v.dtype.itemsize // char_size for _li, v in line_values),
+                    default=0,
                 )
                 arr = np.full(shape, fill, dtype=f"<U{global_max_len}")
             else:
@@ -1444,8 +1503,16 @@ class GDB:
                 else:
                     arr[line_index, :n] = values[:n]
 
-            dims = ("line", "station", f"{var_name}_bin") if c.is_array else ("line", "station")
-            attrs = {"type_name": c.type_name, "format_name": c.format_name, "_FillValue": fill}
+            dims = (
+                ("line", "station", f"{var_name}_bin")
+                if c.is_array
+                else ("line", "station")
+            )
+            attrs = {
+                "type_name": c.type_name,
+                "format_name": c.format_name,
+                "_FillValue": fill,
+            }
             if c.is_array:
                 attrs["array_basetype_name"] = c.array_basetype_name
             data_vars[var_name] = (dims, arr, attrs)
@@ -1454,7 +1521,10 @@ class GDB:
             data_vars,
             coords={
                 "line": (["line"], [lr.name for lr, _d, _rc in line_entries]),
-                "line_category": (["line"], [lr.category_name for lr, _d, _rc in line_entries]),
+                "line_category": (
+                    ["line"],
+                    [lr.category_name for lr, _d, _rc in line_entries],
+                ),
             },
             attrs={"path": self.path},
         )
@@ -1581,7 +1651,9 @@ class GDB:
                 z_channel = detected["Z"]  # stays None (all-zero Z) if unconfirmed
 
         with Workspace(path, mode="a") as ws:
-            file_group = ws.create_entity(ContainerGroup, entity={"name": Path(self.path).stem})
+            file_group = ws.create_entity(
+                ContainerGroup, entity={"name": Path(self.path).stem}
+            )
 
             for line_rec in self.lines:
                 pairs = self._channels_with_data_on_line(line_rec)
@@ -1589,11 +1661,17 @@ class GDB:
                     continue
 
                 decoded = [
-                    (c, read_blob_values(
-                        self.path, blob, c,
-                        comp_level=self.comp_level or 0, page_size=self.page_size,
-                        file=self._file,
-                    ))
+                    (
+                        c,
+                        read_blob_values(
+                            self.path,
+                            blob,
+                            c,
+                            comp_level=self.comp_level or 0,
+                            page_size=self.page_size,
+                            file=self._file,
+                        ),
+                    )
                     for c, blob in pairs
                 ]
 
@@ -1606,13 +1684,18 @@ class GDB:
                 x_chan, x_values = _find(x_channel)
                 y_chan, y_values = _find(y_channel)
                 if x_chan is None or y_chan is None:
-                    missing = [n for n, c in ((x_channel, x_chan), (y_channel, y_chan)) if c is None]
+                    missing = [
+                        n
+                        for n, c in ((x_channel, x_chan), (y_channel, y_chan))
+                        if c is None
+                    ]
                     warnings.warn(
                         f"{self.path}: line {line_rec.name!r} has no data for "
                         f"{missing!r} -- can't place its points; skipping this "
                         f"line entirely (pass x_channel=/y_channel= if this file "
                         f"uses different coordinate channel names)",
-                        GDBParseWarning, stacklevel=2,
+                        GDBParseWarning,
+                        stacklevel=2,
                     )
                     continue
 
@@ -1623,7 +1706,8 @@ class GDB:
                         f"{n_vertices} row(s) but {y_channel!r} decoded "
                         f"{len(y_values)} -- can't build consistent vertices; "
                         f"skipping this line entirely",
-                        GDBParseWarning, stacklevel=2,
+                        GDBParseWarning,
+                        stacklevel=2,
                     )
                     continue
 
@@ -1640,19 +1724,27 @@ class GDB:
                             f"{z_channel!r} decoded {len(found_z_values)} row(s), "
                             f"expected {n_vertices} -- using all-zero Z for this "
                             f"line instead",
-                            GDBParseWarning, stacklevel=2,
+                            GDBParseWarning,
+                            stacklevel=2,
                         )
 
-                vertices = np.column_stack(
-                    [x_values, y_values, z_values]
-                ).astype(float)
+                vertices = np.column_stack([x_values, y_values, z_values]).astype(float)
                 points_obj = ws.create_entity(
                     Points,
-                    entity={"name": line_rec.name, "parent": file_group, "vertices": vertices},
+                    entity={
+                        "name": line_rec.name,
+                        "parent": file_group,
+                        "vertices": vertices,
+                    },
                 )
-                points_obj.add_data({
-                    "line_category": {"values": line_rec.category_name, "association": "OBJECT"},
-                })
+                points_obj.add_data(
+                    {
+                        "line_category": {
+                            "values": line_rec.category_name,
+                            "association": "OBJECT",
+                        },
+                    }
+                )
 
                 for var_name, c, values in self._disambiguate_names(line_rec, decoded):
                     if c in geometry_channels:
@@ -1676,7 +1768,8 @@ class GDB:
                             f"{original!r} collides with the object-level "
                             f"metadata key this method always adds -- using "
                             f"{var_name!r} for this channel's own data instead",
-                            GDBParseWarning, stacklevel=2,
+                            GDBParseWarning,
+                            stacklevel=2,
                         )
                     if len(values) != n_vertices:
                         warnings.warn(
@@ -1685,7 +1778,8 @@ class GDB:
                             f"(this line's vertex count) -- geoh5 data must match "
                             f"the object's vertex count exactly; skipping this "
                             f"channel",
-                            GDBParseWarning, stacklevel=2,
+                            GDBParseWarning,
+                            stacklevel=2,
                         )
                         continue
 
@@ -1704,13 +1798,15 @@ class GDB:
                             property_group=var_name,
                         )
                     else:
-                        points_obj.add_data({
-                            var_name: {
-                                "values": values,
-                                "association": "VERTEX",
-                                "description": description,
-                            },
-                        })
+                        points_obj.add_data(
+                            {
+                                var_name: {
+                                    "values": values,
+                                    "association": "VERTEX",
+                                    "description": description,
+                                },
+                            }
+                        )
 
     def _pad_to_length(
         self,
@@ -1792,7 +1888,8 @@ class GDB:
             f"across this line's channels) -- likely truncated; padding "
             f"{var_name!r} with missing values rather than dropping the "
             f"channel or truncating the others to match",
-            GDBParseWarning, stacklevel=3,
+            GDBParseWarning,
+            stacklevel=3,
         )
         return pd.Series(values).reindex(range(row_count)).to_numpy()
 
@@ -1892,11 +1989,17 @@ class GDB:
                 continue
 
             decoded = [
-                (c, read_blob_values(
-                    self.path, blob, c,
-                    comp_level=self.comp_level or 0, page_size=self.page_size,
-                    file=self._file,
-                ))
+                (
+                    c,
+                    read_blob_values(
+                        self.path,
+                        blob,
+                        c,
+                        comp_level=self.comp_level or 0,
+                        page_size=self.page_size,
+                        file=self._file,
+                    ),
+                )
                 for c, blob in pairs
             ]
             row_count = max((len(values) for _c, values in decoded), default=0)
@@ -1922,16 +2025,27 @@ class GDB:
                         f"named {original!r}, which collides with a column "
                         f"name this method already uses -- using {var_name!r} "
                         f"for this channel's own data instead",
-                        GDBParseWarning, stacklevel=2,
+                        GDBParseWarning,
+                        stacklevel=2,
                     )
                 if c.is_array:
                     for j in range(c.array_width):
                         columns[f"{var_name}[{j}]"] = self._pad_to_length(
-                            values[:, j], row_count, line_rec, c, f"{var_name}[{j}]", pd,
+                            values[:, j],
+                            row_count,
+                            line_rec,
+                            c,
+                            f"{var_name}[{j}]",
+                            pd,
                         )
                 else:
                     columns[var_name] = self._pad_to_length(
-                        values, row_count, line_rec, c, var_name, pd,
+                        values,
+                        row_count,
+                        line_rec,
+                        c,
+                        var_name,
+                        pd,
                     )
             frames.append(pd.DataFrame(columns))
 

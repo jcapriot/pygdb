@@ -42,16 +42,22 @@ def _write(tmp_path, admin=(), symbols=None, **kwargs) -> str:
     """A real-layout file; `admin` is a list of `(symbol_slot, make_blob)`,
     `make_blob(blob_index)` building each administrative object."""
     data = build_real_layout_gdb_bytes(
-        CHANNELS, LINES, page_size=PAGE_SIZE, blobs_max=BLOBS_MAX,
+        CHANNELS,
+        LINES,
+        page_size=PAGE_SIZE,
+        blobs_max=BLOBS_MAX,
         blob_symbols=symbols or {slot: f"obj{slot}" for slot, _ in admin},
-        admin_blobs=[make(DATA_SLOTS + slot) for slot, make in admin], **kwargs,
+        admin_blobs=[make(DATA_SLOTS + slot) for slot, make in admin],
+        **kwargs,
     )
     path = tmp_path / "unseen.gdb"
     path.write_bytes(data)
     return str(path)
 
 
-def _blob(blob_index: int, class_name: bytes, payload: bytes, payload_start: int) -> bytearray:
+def _blob(
+    blob_index: int, class_name: bytes, payload: bytes, payload_start: int
+) -> bytearray:
     """An administrative blob with `payload` at `payload_start` and its
     declared payload length (+24) ending exactly there."""
     end = payload_start + len(payload)
@@ -83,15 +89,19 @@ def _ipj(name="WGS 84 / UTM zone 54S", method=11, slots=None, member_tails=None)
         members = []
         for index in (1, 2, 3):
             tail = tails[index]
-            members.append(b"\xff\x00\xe1\x1e" + struct.pack("<i", len(tail) - 16)
-                           + struct.pack("<ii", 0, 1) + tail)
+            members.append(
+                b"\xff\x00\xe1\x1e"
+                + struct.pack("<i", len(tail) - 16)
+                + struct.pack("<ii", 0, 1)
+                + tail
+            )
         end = 652 + sum(len(m) for m in members)
         blob = _blob(blob_index, b"IPJ\x00", b"", end)
         blob[60:64] = b"\xff\x00\xe1\x1e"
         struct.pack_into("<i", blob, 64, 560)
         blob[92:100] = b"\x00\x1a\xcc\xff JPI"
         struct.pack_into("<i", blob, 100, 1)
-        blob[104:104 + len(name) + 1] = name.encode("ascii") + b"\x00"
+        blob[104 : 104 + len(name) + 1] = name.encode("ascii") + b"\x00"
         struct.pack_into("<i", blob, 168, method)
         blob[180:186] = b"WGS 84"
         blob[244:250] = b"WGS 84"
@@ -99,37 +109,53 @@ def _ipj(name="WGS 84 / UTM zone 54S", method=11, slots=None, member_tails=None)
         struct.pack_into("<8d", blob, 588, *[RDUMMY if v is None else v for v in slots])
         position = 652
         for m in members:
-            blob[position:position + len(m)] = m
+            blob[position : position + len(m)] = m
             position += len(m)
         return bytes(blob)
+
     return make
 
 
 def _reg_text(name: str, projection: str):
     """A REG object holding `_PJ_NAME`/`_PJ_PROJECTION`, as real files do."""
+
     def make(blob_index):
         content = b""
         for key, value in (("_PJ_NAME", f'"{name}"'), ("_PJ_PROJECTION", projection)):
-            content += (key.encode() + b"\x00" + value.encode() + b"\x00").ljust(256, b"\x00")
+            content += (key.encode() + b"\x00" + value.encode() + b"\x00").ljust(
+                256, b"\x00"
+            )
         blob = _blob(blob_index, b"REG\x00", content, 128)
         struct.pack_into("<i", blob, 124, 2)
         return bytes(blob)
+
     return make
 
 
 def _reg_maker(field_value: int):
     """A REG object with one nested `MAKER` record whose 2-byte field after
     the tool string holds `field_value`."""
+
     def make(blob_index):
         body = b"\x00\x1a\xcc\xffMAKE" + struct.pack("<i", 1)
         tool = b"newchan.gx\x00"
         body += struct.pack("<i", len(tool)) + tool + struct.pack("<H", field_value)
         body += struct.pack("<i", 4) + b"mag\x00" + b'NEWCHAN.NAME="mag"\r\n\x1a'
-        member = b"\xff\x00\xe1\x1e" + struct.pack("<iii", len(body) + 4, 0, 1) + bytes(16) + body
-        maker = (b"\xff\x00\xf0\x0f" + struct.pack("<iii", len(member) + 4, 0, 1)
-                 + b"MAKER".ljust(16, b"\x00") + member)
+        member = (
+            b"\xff\x00\xe1\x1e"
+            + struct.pack("<iii", len(body) + 4, 0, 1)
+            + bytes(16)
+            + body
+        )
+        maker = (
+            b"\xff\x00\xf0\x0f"
+            + struct.pack("<iii", len(member) + 4, 0, 1)
+            + b"MAKER".ljust(16, b"\x00")
+            + member
+        )
         blob = _blob(blob_index, b"REG\x00", struct.pack("<i", 1) + maker, 128)
         return bytes(blob)
+
     return make
 
 
@@ -137,6 +163,7 @@ def _ext(payload_length: int):
     def make(blob_index):
         blob = _blob(blob_index, b"EXT\x00", b"", 28 + payload_length)
         return bytes(blob)
+
     return make
 
 
@@ -162,10 +189,12 @@ def test_ipj_tagged_object_without_the_gate_marker_is_not_decoded(tmp_path):
     and an all-unset parameter vector as if it were a genuine unseen
     projection method. The check must skip it exactly as
     `find_projection_parameters` does."""
+
     def make(blob_index):
         blob = _blob(blob_index, b"IPJ\x00", b"", 700)
         blob[96:100] = b"\x00\x00\x00\x00"  # not " JPI"
         return bytes(blob)
+
     path = _write(tmp_path, admin=[(0, make)])
     assert _notices(lambda: _open(path)) == []
 
@@ -179,19 +208,24 @@ def test_ipj_object_without_a_decodable_name_is_not_decoded(tmp_path):
     as a real coordinate system's IPJ object read every one of them as an
     unseen projection method. `find_projection_parameters` already skips
     an object with no decodable name; this check must too."""
+
     def make(blob_index):
         blob = _blob(blob_index, b"IPJ\x00", b"", 700)
         blob[92:100] = b"\x00\x1a\xcc\xff JPI"  # the gate tag, no name pattern after it
         struct.pack_into("<i", blob, 168, 0)
         struct.pack_into("<8d", blob, 588, *([RDUMMY] * 8))
         return bytes(blob)
+
     path = _write(tmp_path, admin=[(0, make)], symbols={0: "?|IPJ_x:y"})
     assert _notices(lambda: _open(path)) == []
 
 
 def test_no_notice_on_a_file_shaped_like_the_real_ones(tmp_path):
-    path = _write(tmp_path, admin=[(0, _ipj()), (1, _reg_maker(0)), (2, _ext(80))],
-                  symbols={0: "?|IPJ", 1: "__12", 2: "Database Extension Objects"})
+    path = _write(
+        tmp_path,
+        admin=[(0, _ipj()), (1, _reg_maker(0)), (2, _ext(80))],
+        symbols={0: "?|IPJ", 1: "__12", 2: "Database Extension Objects"},
+    )
     with warnings.catch_warnings():
         warnings.simplefilter("error", GDBUnseenFeatureWarning)
         _open(path)
@@ -246,8 +280,13 @@ def test_projection_method_with_registry_text(tmp_path):
     names its parameters -- the whole finding in one message."""
     slots = [52.156, 5.387, None, None, 0.9999079, 155000.0, 463000.0, None]
     text = '"Oblique Stereographic",52.156,5.387,0.9999079,155000,463000'
-    path = _write(tmp_path, admin=[(0, _ipj("Amersfoort / RD New", 99, slots)),
-                                   (1, _reg_text("Amersfoort / RD New", text))])
+    path = _write(
+        tmp_path,
+        admin=[
+            (0, _ipj("Amersfoort / RD New", 99, slots)),
+            (1, _reg_text("Amersfoort / RD New", text)),
+        ],
+    )
     (msg,) = _notices(lambda: _open(path))
     assert "(projection method code 99)" in msg
     assert "52.156" in msg and "unset" in msg and "Oblique Stereographic" in msg
@@ -274,7 +313,9 @@ def test_maker_field(tmp_path):
 
 
 def test_extension_objects(tmp_path):
-    path = _write(tmp_path, admin=[(0, _ext(120))], symbols={0: "Database Extension Objects"})
+    path = _write(
+        tmp_path, admin=[(0, _ext(120))], symbols={0: "Database Extension Objects"}
+    )
     (msg,) = _notices(lambda: _open(path))
     assert "(non-empty extension-object list)" in msg and "payload length 120" in msg
 
@@ -289,6 +330,7 @@ def test_notice_names_how_to_report(tmp_path):
 
 
 # -- unseen_feature_report ------------------------------------------------------
+
 
 def _report(path):
     """The report, asserting it issued no notice."""
@@ -315,7 +357,9 @@ def test_report_on_a_clean_file(tmp_path):
 
 
 def test_report_never_names_the_file(tmp_path):
-    path = _write_named(tmp_path, "AcmeMining_SecretProspect_2031.gdb", line_types={"L10": 1})
+    path = _write_named(
+        tmp_path, "AcmeMining_SecretProspect_2031.gdb", line_types={"L10": 1}
+    )
     text = _report(path)
     assert "[line type]" in text
     assert "AcmeMining" not in text and "SecretProspect" not in text
@@ -359,7 +403,9 @@ def test_report_user_table_has_no_details(tmp_path):
 
 def test_report_projection_details(tmp_path):
     slots = [52.156, 5.387, None, None, 0.9999079, 155000.0, 463000.0, None]
-    text = _report(_write(tmp_path, admin=[(0, _ipj("Amersfoort / RD New", 99, slots))]))
+    text = _report(
+        _write(tmp_path, admin=[(0, _ipj("Amersfoort / RD New", 99, slots))])
+    )
     assert "[projection method code 99]" in text and "projection record:" in text
     assert "+0068  " + b"Amersfoort".hex(" ") in text
 
@@ -371,18 +417,30 @@ def test_report_maker_names_the_tool(tmp_path):
 
 
 def test_report_extension_payload_is_dumped_and_capped(tmp_path):
-    text = _report(_write(tmp_path, admin=[(0, _ext(120))], symbols={0: "Database Extension Objects"}))
+    text = _report(
+        _write(
+            tmp_path, admin=[(0, _ext(120))], symbols={0: "Database Extension Objects"}
+        )
+    )
     assert "[non-empty extension-object list]" in text and "payload:" in text
     assert "truncated" not in text
-    text = _report(_write(tmp_path, admin=[(0, _ext(900))], symbols={0: "Database Extension Objects"}))
+    text = _report(
+        _write(
+            tmp_path, admin=[(0, _ext(900))], symbols={0: "Database Extension Objects"}
+        )
+    )
     assert "(truncated: 900 bytes in all)" in text
 
 
 def test_report_lists_everything_and_leaves_notices_alone(tmp_path):
     """Already-shown notices don't hide anything from the report, and the
     report doesn't use up a notice either."""
-    path = _write(tmp_path, line_types={"L10": 1}, admin=[(0, _ext(120))],
-                  symbols={0: "Database Extension Objects"})
+    path = _write(
+        tmp_path,
+        line_types={"L10": 1},
+        admin=[(0, _ext(120))],
+        symbols={0: "Database Extension Objects"},
+    )
     assert len(_notices(lambda: _open(path))) == 2
     text = _report(path)
     assert "[line type]" in text and "[non-empty extension-object list]" in text
@@ -393,7 +451,9 @@ def test_report_lists_everything_and_leaves_notices_alone(tmp_path):
 
 
 def test_report_runs_with_notices_turned_off(tmp_path, monkeypatch):
-    path = _write(tmp_path, admin=[(0, _ext(120))], symbols={0: "Database Extension Objects"})
+    path = _write(
+        tmp_path, admin=[(0, _ext(120))], symbols={0: "Database Extension Objects"}
+    )
     monkeypatch.setenv("PYGDB_UNSEEN_FEATURE_NOTICES", "0")
     assert "[non-empty extension-object list]" in _report(path)
 
@@ -412,11 +472,17 @@ def test_once_per_file(tmp_path):
 
 
 def test_environment_variable_turns_notices_and_scan_off(tmp_path, monkeypatch):
-    path = _write(tmp_path, line_types={"L10": 1}, admin=[(0, _ext(120))],
-                  symbols={0: "Database Extension Objects"})
+    path = _write(
+        tmp_path,
+        line_types={"L10": 1},
+        admin=[(0, _ext(120))],
+        symbols={0: "Database Extension Objects"},
+    )
     monkeypatch.setenv("PYGDB_UNSEEN_FEATURE_NOTICES", "0")
     scanned = []
-    monkeypatch.setattr("pygdb.registry._live_admin_objects", lambda p: scanned.append(p) or {})
+    monkeypatch.setattr(
+        "pygdb.registry._live_admin_objects", lambda p: scanned.append(p) or {}
+    )
     assert _notices(lambda: _open(path)) == []
     assert scanned == []
 
@@ -432,11 +498,13 @@ def test_warnings_filter_silences_notices(tmp_path):
 
 def test_not_a_parse_warning():
     from pygdb import GDBParseWarning
+
     assert not issubclass(GDBUnseenFeatureWarning, GDBParseWarning)
 
 
 @pytest.mark.parametrize("value", ["0", "false", "No", "OFF"])
 def test_environment_variable_values(monkeypatch, value):
     from pygdb import unseen
+
     monkeypatch.setenv("PYGDB_UNSEEN_FEATURE_NOTICES", value)
     assert not unseen._enabled()

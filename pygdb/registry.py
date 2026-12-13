@@ -49,6 +49,7 @@ from .gdb_reader import (
 def _warn(msg: str) -> None:
     warnings.warn(msg, GDBParseWarning, stacklevel=3)
 
+
 # The confirmed micro-pattern for how a working projected-CRS name is
 # introduced inside an IPJ-tagged administrative blob (docs/spec.md
 # section 8): the 4-byte tag " JPI" (a space plus the tail of the literal
@@ -62,7 +63,9 @@ _IPJ_NAME_RE = re.compile(rb" JPI\x01\x00\x00\x00([\x20-\x7e]+)\x00")
 _PROBE_SIZE = 2000
 
 
-def find_coordinate_systems(path: str, max_real_line_slot: int | None = None) -> list[str]:
+def find_coordinate_systems(
+    path: str, max_real_line_slot: int | None = None
+) -> list[str]:
     """
     Scan `path` for coordinate-system (map projection) names.
 
@@ -99,14 +102,15 @@ def find_coordinate_systems(path: str, max_real_line_slot: int | None = None) ->
     with open(path, "rb") as f:
         header = f.read(128)
     if not check_magic(header):
-        _warn(f"{path}: does not start with the expected '!CBD' magic -- "
-              f"no coordinate systems")
+        _warn(
+            f"{path}: does not start with the expected '!CBD' magic -- "
+            f"no coordinate systems"
+        )
         return []
     fields = header_fields(header)
     chans_max = fields["chans_max"]
     if chans_max is None:
-        _warn(f"{path}: header too short to read chans_max -- "
-              f"no coordinate systems")
+        _warn(f"{path}: header too short to read chans_max -- no coordinate systems")
         return []
 
     if max_real_line_slot is None:
@@ -215,15 +219,17 @@ def find_channel_roles(
     with open(path, "rb") as f:
         header = f.read(128)
     if not check_magic(header):
-        _warn(f"{path}: does not start with the expected '!CBD' magic -- "
-              f"no channel roles")
+        _warn(
+            f"{path}: does not start with the expected '!CBD' magic -- no channel roles"
+        )
         return {role: None for role in _CHANNEL_ROLE_KEYS}
     fields = header_fields(header)
     chans_max = fields["chans_max"]
     page_size = fields["page_size"]
     if chans_max is None or not page_size:
-        _warn(f"{path}: header too short to read chans_max/page_size -- "
-              f"no channel roles")
+        _warn(
+            f"{path}: header too short to read chans_max/page_size -- no channel roles"
+        )
         return {role: None for role in _CHANNEL_ROLE_KEYS}
 
     if max_real_line_slot is None:
@@ -262,7 +268,9 @@ def find_channel_roles(
                 end = chunk.find(b"\x00", start)
                 if end == -1:
                     continue  # truncated read -- the value ran past the probe window
-                candidates[role].append(chunk[start:end].decode("ascii", errors="replace"))
+                candidates[role].append(
+                    chunk[start:end].decode("ascii", errors="replace")
+                )
 
     roles: dict[str, str | None] = {}
     for role, values in candidates.items():
@@ -346,8 +354,12 @@ def _decode_reg_flat_keyvalues(blob_bytes: bytes) -> dict[str, str] | None:
         return None
     n_entries = struct.unpack_from("<i", blob_bytes, _REG_ENTRY_COUNT_OFFSET)[0]
     result: dict[str, str] = {}
-    for i in range(0, min(max(n_entries, 0) * _REG_FLAT_KV_SLOT_SIZE, len(rest)), _REG_FLAT_KV_SLOT_SIZE):
-        slot = rest[i:i + _REG_FLAT_KV_SLOT_SIZE]
+    for i in range(
+        0,
+        min(max(n_entries, 0) * _REG_FLAT_KV_SLOT_SIZE, len(rest)),
+        _REG_FLAT_KV_SLOT_SIZE,
+    ):
+        slot = rest[i : i + _REG_FLAT_KV_SLOT_SIZE]
         m = _REG_FLAT_KV_KEY_RE.match(slot)
         if not m:
             continue
@@ -443,15 +455,27 @@ def find_channel_settings(
     with open(path, "rb") as f:
         header = f.read(128)
     if not check_magic(header):
-        _warn(f"{path}: does not start with the expected '!CBD' magic -- "
-              f"no channel settings")
+        _warn(
+            f"{path}: does not start with the expected '!CBD' magic -- "
+            f"no channel settings"
+        )
         return {}
     fields = header_fields(header)
     page_size = fields["page_size"]
-    if None in (fields["chans_max"], fields["blobs_max"], fields["lines_max"],
-                fields["data_slots"]) or not page_size:
-        _warn(f"{path}: header too short to read the table sizes/page_size -- "
-              f"no channel settings")
+    if (
+        None
+        in (
+            fields["chans_max"],
+            fields["blobs_max"],
+            fields["lines_max"],
+            fields["data_slots"],
+        )
+        or not page_size
+    ):
+        _warn(
+            f"{path}: header too short to read the table sizes/page_size -- "
+            f"no channel settings"
+        )
         return {}
     data_slots = fields["data_slots"]
     channel_handle_base = fields["blobs_max"] + fields["lines_max"]
@@ -470,7 +494,9 @@ def find_channel_settings(
         for blob in iter_blobs(path):
             if blob.blob_index < data_slots:
                 continue  # a real survey line's data, not administrative metadata
-            m = _CHANNEL_OBJECT_NAME_RE.fullmatch(symbols.get(blob.blob_index - data_slots, ""))
+            m = _CHANNEL_OBJECT_NAME_RE.fullmatch(
+                symbols.get(blob.blob_index - data_slots, "")
+            )
             if not m:
                 continue  # not a per-symbol REG object
             channel_slot = int(m.group(1)) - channel_handle_base
@@ -544,19 +570,28 @@ _IPJ_METHOD_POLAR_STEREOGRAPHIC = 14
 _IPJ_SLOTS = {
     _IPJ_METHOD_GEOGRAPHIC: {},
     _IPJ_METHOD_TRANSVERSE_MERCATOR: {
-        "latitude_of_origin": 0, "central_meridian": 1, "scale_factor": 4,
-        "false_easting": 5, "false_northing": 6,
+        "latitude_of_origin": 0,
+        "central_meridian": 1,
+        "scale_factor": 4,
+        "false_easting": 5,
+        "false_northing": 6,
     },
     _IPJ_METHOD_LAMBERT_CONIC_2SP: {
-        "standard_parallel_1": 0, "standard_parallel_2": 1,
-        "latitude_of_origin": 2, "central_meridian": 3,
-        "false_easting": 5, "false_northing": 6,
+        "standard_parallel_1": 0,
+        "standard_parallel_2": 1,
+        "latitude_of_origin": 2,
+        "central_meridian": 3,
+        "false_easting": 5,
+        "false_northing": 6,
     },
     # Same slots as Transverse Mercator; slot 0 is what the source survey's
     # own metadata calls the standard parallel (docs/spec.md section 8).
     _IPJ_METHOD_POLAR_STEREOGRAPHIC: {
-        "latitude_of_origin": 0, "central_meridian": 1, "scale_factor": 4,
-        "false_easting": 5, "false_northing": 6,
+        "latitude_of_origin": 0,
+        "central_meridian": 1,
+        "scale_factor": 4,
+        "false_easting": 5,
+        "false_northing": 6,
     },
 }
 # The vendor's own float64 "not set" sentinel (docs/spec.md section 4),
@@ -571,43 +606,62 @@ _IPJ_DUMMY_FLOAT = -1.0e32
 # enumerated order with unused parameters omitted. Names are Table 1's own
 # wording, lowercased with underscores.
 _NATURAL_ORIGIN_PARAMETERS = (
-    "latitude_of_natural_origin", "longitude_of_natural_origin",
-    "scale_factor_at_natural_origin", "false_easting", "false_northing",
+    "latitude_of_natural_origin",
+    "longitude_of_natural_origin",
+    "scale_factor_at_natural_origin",
+    "false_easting",
+    "false_northing",
 )
 _FALSE_ORIGIN_2SP_PARAMETERS = (
-    "latitude_of_first_standard_parallel", "latitude_of_second_standard_parallel",
-    "latitude_of_false_origin", "longitude_of_false_origin",
-    "easting_at_false_origin", "northing_at_false_origin",
+    "latitude_of_first_standard_parallel",
+    "latitude_of_second_standard_parallel",
+    "latitude_of_false_origin",
+    "longitude_of_false_origin",
+    "easting_at_false_origin",
+    "northing_at_false_origin",
 )
 _GXF_METHOD_PARAMETERS: dict[str, tuple[str, ...]] = {
     "Geographic": (),
     "Hotine Oblique Mercator": (
-        "latitude_of_projection_centre", "longitude_of_projection_centre",
-        "azimuth_of_initial_line", "angle_from_rectified_to_skew_grid",
-        "scale_factor_on_initial_line", "false_easting", "false_northing",
+        "latitude_of_projection_centre",
+        "longitude_of_projection_centre",
+        "azimuth_of_initial_line",
+        "angle_from_rectified_to_skew_grid",
+        "scale_factor_on_initial_line",
+        "false_easting",
+        "false_northing",
     ),
     "Laborde Oblique Mercator": (
-        "latitude_of_projection_centre", "longitude_of_projection_centre",
-        "azimuth_of_initial_line", "scale_factor_on_initial_line",
-        "false_easting", "false_northing",
+        "latitude_of_projection_centre",
+        "longitude_of_projection_centre",
+        "azimuth_of_initial_line",
+        "scale_factor_on_initial_line",
+        "false_easting",
+        "false_northing",
     ),
     "Lambert Conic Conformal (1SP)": _NATURAL_ORIGIN_PARAMETERS,
     "Lambert Conic Conformal (2SP)": _FALSE_ORIGIN_2SP_PARAMETERS,
     "Lambert Conformal (2SP Belgium)": _FALSE_ORIGIN_2SP_PARAMETERS,
     "Mercator (1SP)": _NATURAL_ORIGIN_PARAMETERS,
     "Mercator (2SP)": (
-        "latitude_of_first_standard_parallel", "longitude_of_natural_origin",
-        "false_easting", "false_northing",
+        "latitude_of_first_standard_parallel",
+        "longitude_of_natural_origin",
+        "false_easting",
+        "false_northing",
     ),
     "New Zealand Map Grid": (
-        "latitude_of_natural_origin", "longitude_of_natural_origin",
-        "false_easting", "false_northing",
+        "latitude_of_natural_origin",
+        "longitude_of_natural_origin",
+        "false_easting",
+        "false_northing",
     ),
     "Oblique Stereographic": _NATURAL_ORIGIN_PARAMETERS,
     "Polar Stereographic": _NATURAL_ORIGIN_PARAMETERS,
     "Swiss Oblique Cylindrical": (
-        "latitude_of_projection_centre", "longitude_of_projection_centre",
-        "easting_at_projection_centre", "northing_at_projection_centre",
+        "latitude_of_projection_centre",
+        "longitude_of_projection_centre",
+        "easting_at_projection_centre",
+        "northing_at_projection_centre",
     ),
     "Transverse Mercator": _NATURAL_ORIGIN_PARAMETERS,
     "Transverse Mercator (South Oriented)": _NATURAL_ORIGIN_PARAMETERS,
@@ -616,8 +670,10 @@ _GXF_METHOD_PARAMETERS: dict[str, tuple[str, ...]] = {
     "*Albers Conic": _FALSE_ORIGIN_2SP_PARAMETERS,
     "*Equidistant Conic": _FALSE_ORIGIN_2SP_PARAMETERS,
     "*Polyconic": (
-        "latitude_of_false_origin", "longitude_of_false_origin",
-        "scale_factor_at_natural_origin", "easting_at_false_origin",
+        "latitude_of_false_origin",
+        "longitude_of_false_origin",
+        "scale_factor_at_natural_origin",
+        "easting_at_false_origin",
         "northing_at_false_origin",
     ),
 }
@@ -627,7 +683,10 @@ _GXF_METHOD_PARAMETERS: dict[str, tuple[str, ...]] = {
 _IPJ_METHOD_LAYOUTS: dict[int, tuple[str, tuple[int, ...]]] = {
     _IPJ_METHOD_GEOGRAPHIC: ("Geographic", ()),
     _IPJ_METHOD_TRANSVERSE_MERCATOR: ("Transverse Mercator", (0, 1, 4, 5, 6)),
-    _IPJ_METHOD_LAMBERT_CONIC_2SP: ("Lambert Conic Conformal (2SP)", (0, 1, 2, 3, 5, 6)),
+    _IPJ_METHOD_LAMBERT_CONIC_2SP: (
+        "Lambert Conic Conformal (2SP)",
+        (0, 1, 2, 3, 5, 6),
+    ),
     _IPJ_METHOD_POLAR_STEREOGRAPHIC: ("Polar Stereographic", (0, 1, 4, 5, 6)),
 }
 # `"Method name",p1,p2,...` -- a registry `_PJ_PROJECTION` value.
@@ -650,7 +709,9 @@ def _parse_gxf_projection(text: str) -> tuple[str, tuple[float, ...]] | None:
     return m.group(1), values
 
 
-def _values_fill_slots(values: tuple[float, ...], slots: tuple[float | None, ...]) -> bool:
+def _values_fill_slots(
+    values: tuple[float, ...], slots: tuple[float | None, ...]
+) -> bool:
     """Whether `values` equal the set (non-`None`) entries of `slots`, in
     order -- how a GXF text relates to the binary parameter vector."""
     used = [v for v in slots if v is not None]
@@ -663,7 +724,7 @@ def _read_ascii_cstr(buf: bytes, offset: int, max_len: int = 64) -> str | None:
     """NUL-terminated ASCII string at `buf[offset:offset+max_len]`, or
     `None` if `buf` is too short or no terminating NUL is found in range
     (a truncated read, not a real empty string)."""
-    window = buf[offset:offset + max_len]
+    window = buf[offset : offset + max_len]
     end = window.find(b"\x00")
     if end == -1:
         return None
@@ -795,7 +856,8 @@ class ProjectionParameters:
 
 
 def _name_method_parameters(
-    params: ProjectionParameters, texts: list[str],
+    params: ProjectionParameters,
+    texts: list[str],
 ) -> tuple[ProjectionParameters, bool]:
     """
     Fill `method`, `method_parameters` and `parameter_source`.
@@ -838,14 +900,17 @@ def _name_method_parameters(
         if names is None or len(names) != len(used):
             return replace(params, method=method), False
         return replace(
-            params, method=method,
-            method_parameters=dict(zip(names, used)), parameter_source="text",
+            params,
+            method=method,
+            method_parameters=dict(zip(names, used)),
+            parameter_source="text",
         ), False
     if layout is not None:
         method, positions = layout
         names = _GXF_METHOD_PARAMETERS[method]
         return replace(
-            params, method=method,
+            params,
+            method=method,
             method_parameters={n: slots[s] for n, s in zip(names, positions)},
             parameter_source="binary",
         ), disagreed
@@ -853,7 +918,8 @@ def _name_method_parameters(
 
 
 def find_projection_parameters(
-    path: str, max_real_line_slot: int | None = None,
+    path: str,
+    max_real_line_slot: int | None = None,
 ) -> dict[str, ProjectionParameters]:
     """
     Scan `path` for real geodetic parameters recorded in its IPJ registry.
@@ -908,15 +974,19 @@ def find_projection_parameters(
     with open(path, "rb") as f:
         header = f.read(128)
     if not check_magic(header):
-        _warn(f"{path}: does not start with the expected '!CBD' magic -- "
-              f"no projection parameters")
+        _warn(
+            f"{path}: does not start with the expected '!CBD' magic -- "
+            f"no projection parameters"
+        )
         return {}
     fields = header_fields(header)
     chans_max = fields["chans_max"]
     page_size = fields["page_size"]
     if chans_max is None or not page_size:
-        _warn(f"{path}: header too short to read chans_max/page_size -- "
-              f"no projection parameters")
+        _warn(
+            f"{path}: header too short to read chans_max/page_size -- "
+            f"no projection parameters"
+        )
         return {}
 
     if max_real_line_slot is None:
@@ -936,12 +1006,11 @@ def find_projection_parameters(
             chunk = f.read(blob_size)
             kv = _decode_reg_flat_keyvalues(chunk)
             if kv and "_PJ_NAME" in kv and "_PJ_PROJECTION" in kv:
-                texts.setdefault(kv["_PJ_NAME"].strip('"'), []).append(kv["_PJ_PROJECTION"])
+                texts.setdefault(kv["_PJ_NAME"].strip('"'), []).append(
+                    kv["_PJ_PROJECTION"]
+                )
                 continue
-            if (
-                len(chunk) < _IPJ_MIN_LENGTH
-                or chunk[96:100] != _IPJ_GATE_TAG
-            ):
+            if len(chunk) < _IPJ_MIN_LENGTH or chunk[96:100] != _IPJ_GATE_TAG:
                 continue
             m = _IPJ_NAME_RE.search(chunk)
             if not m:
@@ -953,9 +1022,13 @@ def find_projection_parameters(
                 continue  # truncated read -- a name ran past what was read
             transform_name = _read_ascii_cstr(chunk, _IPJ_DATUM_TRANSFORM_NAME_OFFSET)
             if transform_name is not None and " to " not in transform_name:
-                transform_name = None  # the datum's own name repeated, not a real transform
+                transform_name = (
+                    None  # the datum's own name repeated, not a real transform
+                )
 
-            raw = struct.unpack_from(f"<{_IPJ_PARAMETER_COUNT}d", chunk, _IPJ_PARAMETERS_OFFSET)
+            raw = struct.unpack_from(
+                f"<{_IPJ_PARAMETER_COUNT}d", chunk, _IPJ_PARAMETERS_OFFSET
+            )
             slots = tuple(None if v == _IPJ_DUMMY_FLOAT else v for v in raw)
             method = struct.unpack_from("<i", chunk, _IPJ_METHOD_OFFSET)[0]
             layout = _IPJ_SLOTS.get(method, {})
@@ -980,8 +1053,12 @@ def find_projection_parameters(
                 datum_name=datum_name,
                 ellipsoid_name=ellipsoid_name,
                 datum_transform_name=transform_name,
-                semi_major_axis=struct.unpack_from("<d", chunk, _IPJ_SEMI_MAJOR_AXIS_OFFSET)[0],
-                eccentricity=struct.unpack_from("<d", chunk, _IPJ_ECCENTRICITY_OFFSET)[0],
+                semi_major_axis=struct.unpack_from(
+                    "<d", chunk, _IPJ_SEMI_MAJOR_AXIS_OFFSET
+                )[0],
+                eccentricity=struct.unpack_from("<d", chunk, _IPJ_ECCENTRICITY_OFFSET)[
+                    0
+                ],
                 central_meridian=named.get("central_meridian"),
                 scale_factor=named.get("scale_factor"),
                 false_easting=named.get("false_easting"),
@@ -995,14 +1072,17 @@ def find_projection_parameters(
                 datum_transform_parameters=transform_gxf,
                 units_name=_read_ascii_cstr(chunk, _IPJ_UNITS_NAME_OFFSET) or None,
                 units_factor=_double(_IPJ_UNITS_FACTOR_OFFSET),
-                projection_name=_read_ascii_cstr(chunk, _IPJ_PROJECTION_NAME_OFFSET) or None,
+                projection_name=_read_ascii_cstr(chunk, _IPJ_PROJECTION_NAME_OFFSET)
+                or None,
             )
             candidates.setdefault(name, []).append(params)
 
     disagreeing_text = set()
     for name, params_list in candidates.items():
         for i, params in enumerate(params_list):
-            params_list[i], disagreed = _name_method_parameters(params, texts.get(name, []))
+            params_list[i], disagreed = _name_method_parameters(
+                params, texts.get(name, [])
+            )
         if disagreed:  # only the copy that is kept (the last) matters
             disagreeing_text.add(name)
 
@@ -1108,7 +1188,11 @@ def _live_admin_objects(path: str) -> dict[int, bytes]:
     with open(path, "rb") as f:
         header = f.read(4096)
     fields = header_fields(header)
-    data_slots, page_size, blobs_max = fields["data_slots"], fields["page_size"], fields["blobs_max"]
+    data_slots, page_size, blobs_max = (
+        fields["data_slots"],
+        fields["page_size"],
+        fields["blobs_max"],
+    )
     first = blob_region_start(header)
     if None in (data_slots, page_size, blobs_max, first) or not page_size:
         return {}
@@ -1127,7 +1211,11 @@ def _live_admin_objects(path: str) -> dict[int, bytes]:
             if not word & 0x80000000:
                 continue
             blob = by_offset.get(first + (word & 0x3FFFFFFF) * page_size)
-            if blob is not None and blob.blob_index == data_slots + slot and blob.n_pages == n_pages:
+            if (
+                blob is not None
+                and blob.blob_index == data_slots + slot
+                and blob.n_pages == n_pages
+            ):
                 chosen[slot] = blob
         objects = {}
         for slot, blob in chosen.items():
@@ -1136,7 +1224,7 @@ def _live_admin_objects(path: str) -> dict[int, bytes]:
             if len(data) < 28:
                 continue
             end = 28 + struct.unpack_from("<i", data, 24)[0]
-            objects[slot] = data[:max(28, min(end, len(data)))]
+            objects[slot] = data[: max(28, min(end, len(data)))]
     return objects
 
 
@@ -1144,11 +1232,16 @@ def _maker_field_offset(nested: bytes) -> int | None:
     """Offset of the 2-byte field after a `MAKER` record's tool string
     (docs/spec.md section 9), or `None` if `nested` is not that shape."""
     if (
-        len(nested) < 84 or nested[:4] != _OBJECT_FRAME or nested[16:21] != b"MAKER"
-        or nested[32:36] != _MEMBER_FRAME or nested[64:72] != _TAG_BLOCK + b"MAKE"
+        len(nested) < 84
+        or nested[:4] != _OBJECT_FRAME
+        or nested[16:21] != b"MAKER"
+        or nested[32:36] != _MEMBER_FRAME
+        or nested[64:72] != _TAG_BLOCK + b"MAKE"
     ):
         return None
-    tool_len = struct.unpack_from("<i", nested, 76)[0]  # after the tag block and its int32 (1)
+    tool_len = struct.unpack_from("<i", nested, 76)[
+        0
+    ]  # after the tag block and its int32 (1)
     field_at = 80 + tool_len
     if tool_len < 0 or field_at + 2 > len(nested):
         return None
@@ -1165,7 +1258,9 @@ def _decode_maker(nested: bytes) -> ChannelMaker | None:
         tool = nested[80:field_at].split(b"\x00")[0].decode("latin-1")
         pos = field_at + 2  # the tool string is followed by a 2-byte field
         label_len = struct.unpack_from("<i", nested, pos)[0]
-        label = nested[pos + 4:pos + 4 + label_len].split(b"\x00")[0].decode("latin-1")
+        label = (
+            nested[pos + 4 : pos + 4 + label_len].split(b"\x00")[0].decode("latin-1")
+        )
         pos += 4 + label_len
     except struct.error:
         return None
@@ -1192,13 +1287,19 @@ def _decode_reg_maker(blob_bytes: bytes) -> ChannelMaker | None:
 def _reg_nested_object(blob_bytes: bytes) -> bytes | None:
     """The bytes of a registry object's single nested object, if it has
     exactly one (see `_decode_reg_maker`)."""
-    if blob_bytes[44:48] != _REG_OBJECT_NAME or len(blob_bytes) < _REG_PREAMBLE_SIZE + 4:
+    if (
+        blob_bytes[44:48] != _REG_OBJECT_NAME
+        or len(blob_bytes) < _REG_PREAMBLE_SIZE + 4
+    ):
         return None
     n_entries = max(struct.unpack_from("<i", blob_bytes, _REG_ENTRY_COUNT_OFFSET)[0], 0)
     count_at = _REG_PREAMBLE_SIZE + n_entries * _REG_FLAT_KV_SLOT_SIZE
-    if count_at + 8 > len(blob_bytes) or struct.unpack_from("<i", blob_bytes, count_at)[0] != 1:
+    if (
+        count_at + 8 > len(blob_bytes)
+        or struct.unpack_from("<i", blob_bytes, count_at)[0] != 1
+    ):
         return None
-    return blob_bytes[count_at + 4:]
+    return blob_bytes[count_at + 4 :]
 
 
 def _reg_maker_field(blob_bytes: bytes) -> int | None:
@@ -1232,7 +1333,9 @@ def _channel_handles(path: str, channels: Iterable[ChannelRecord] | None):
         return None
     if channels is None:
         channels = read_channels(path)
-    return {c.index: c.name for c in channels}, fields["blobs_max"] + fields["lines_max"]
+    return {c.index: c.name for c in channels}, fields["blobs_max"] + fields[
+        "lines_max"
+    ]
 
 
 def find_channel_makers(
@@ -1291,7 +1394,9 @@ def find_channel_makers(
         for blob in iter_blobs(path):
             if blob.blob_index < data_slots:
                 continue
-            m = _CHANNEL_OBJECT_NAME_RE.fullmatch(symbols.get(blob.blob_index - data_slots, ""))
+            m = _CHANNEL_OBJECT_NAME_RE.fullmatch(
+                symbols.get(blob.blob_index - data_slots, "")
+            )
             if not m:
                 continue
             channel_slot = int(m.group(1)) - handle_base
@@ -1382,14 +1487,18 @@ def find_display_lists(
             continue
         entries = []
         for i in range(count):
-            parts = data[start + i * width:start + (i + 1) * width].split(b"\x00")
+            parts = data[start + i * width : start + (i + 1) * width].split(b"\x00")
             label = parts[0].decode("latin-1")
             handle_text = parts[1].decode("latin-1") if len(parts) > 1 else ""
             if not handle_text.isdigit():
                 continue
             handle = int(handle_text)
-            entries.append(DisplayListEntry(
-                label=label, handle=handle, channel=channel_names.get(handle - handle_base),
-            ))
+            entries.append(
+                DisplayListEntry(
+                    label=label,
+                    handle=handle,
+                    channel=channel_names.get(handle - handle_base),
+                )
+            )
         lists.append(entries)
     return lists

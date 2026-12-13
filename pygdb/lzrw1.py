@@ -101,8 +101,8 @@ DB_COMP_SIZE = 2
 # The two real marker values observed in the 12-byte chunk length
 # sub-header, across all 10 real DB_COMP_SPEED files in this project,
 # with zero exceptions and zero unrecognized third values.
-MARKER_COMPRESSED = -186263865   # 0xF4E5D6C7 -- payload is real LZRW1
-MARKER_STORED_RAW = -253635901   # 0xF0E1D2C3 -- payload is stored verbatim
+MARKER_COMPRESSED = -186263865  # 0xF4E5D6C7 -- payload is real LZRW1
+MARKER_STORED_RAW = -253635901  # 0xF0E1D2C3 -- payload is stored verbatim
 
 # Backwards-compatible alias (earlier name, before the raw/stored case
 # was found).
@@ -161,7 +161,9 @@ def lzrw1_decompress(data: bytes, start: int, decompressed_length: int) -> bytea
     return _lzrw1_decompress_py(data, start, decompressed_length)
 
 
-def _lzrw1_decompress_py(data: bytes, start: int, decompressed_length: int) -> bytearray:
+def _lzrw1_decompress_py(
+    data: bytes, start: int, decompressed_length: int
+) -> bytearray:
     """
     Pure-Python reference implementation of `lzrw1_decompress`.
 
@@ -225,12 +227,12 @@ def _lzrw1_decompress_py(data: bytes, start: int, decompressed_length: int) -> b
 @dataclass
 class SpeedChunk:
     magic_offset: int | None  # offset of the 16-byte magic sub-header; None for a
-                                 # continuation chunk, which has no magic of its own
-    subtype: int                # 1 = DB_COMP_SPEED, 2 = DB_COMP_SIZE
+    # continuation chunk, which has no magic of its own
+    subtype: int  # 1 = DB_COMP_SPEED, 2 = DB_COMP_SIZE
     decompressed_length: int
-    chunk_length: int          # includes the 12-byte length sub-header
+    chunk_length: int  # includes the 12-byte length sub-header
     marker: int
-    payload_offset: int         # file offset where the payload starts
+    payload_offset: int  # file offset where the payload starts
 
     @property
     def is_stored_raw(self) -> bool:
@@ -360,7 +362,9 @@ def decode_speed_chunk(data: bytes, chunk: SpeedChunk):
                 f"(got chunk_length-12={chunk.chunk_length - 12}, "
                 f"decompressed_length={chunk.decompressed_length})"
             )
-        payload = data[chunk.payload_offset: chunk.payload_offset + chunk.decompressed_length]
+        payload = data[
+            chunk.payload_offset : chunk.payload_offset + chunk.decompressed_length
+        ]
         if len(payload) < chunk.decompressed_length:
             raise LZRW1DecodeError(
                 f"truncated stored-raw payload: expected {chunk.decompressed_length} "
@@ -552,7 +556,11 @@ def find_speed_chunks(data: bytes):
 if __name__ == "__main__":
     import sys
 
-    path = sys.argv[1] if len(sys.argv) > 1 else "samples/GSQ_Data/extracted/holroy/em000293/DB_EM_293.gdb"
+    path = (
+        sys.argv[1]
+        if len(sys.argv) > 1
+        else "samples/GSQ_Data/extracted/holroy/em000293/DB_EM_293.gdb"
+    )
     with open(path, "rb") as f:
         data = f.read()
     n_ok = 0
@@ -580,5 +588,7 @@ if __name__ == "__main__":
                 f"chunk_length={chunk.chunk_length} kind={'stored-raw' if chunk.is_stored_raw else 'compressed'} "
                 f"first_16_bytes={out[:16].hex()}"
             )
-    print(f"\n{n_total} chunks total: {n_compressed} compressed, {n_stored} stored-raw, "
-          f"{n_bad_marker} unrecognized marker")
+    print(
+        f"\n{n_total} chunks total: {n_compressed} compressed, {n_stored} stored-raw, "
+        f"{n_bad_marker} unrecognized marker"
+    )

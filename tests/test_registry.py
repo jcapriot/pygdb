@@ -33,19 +33,25 @@ from pygdb.registry import (
 )
 
 
-def _inject_ipj_blob(data: bytes, blob_index: int, projection_name: str, page_size: int) -> bytes:
+def _inject_ipj_blob(
+    data: bytes, blob_index: int, projection_name: str, page_size: int
+) -> bytes:
     """
     Append one plain (uncompressed) administrative blob at `blob_index`
     carrying an IPJ name marker (docs/spec.md section 8): the literal
     4-byte tag " JPI", an int32 count (always 1 in real files), then a
     NUL-terminated name.
     """
-    marker = b" JPI" + (1).to_bytes(4, "little") + projection_name.encode("ascii") + b"\x00"
+    marker = (
+        b" JPI" + (1).to_bytes(4, "little") + projection_name.encode("ascii") + b"\x00"
+    )
     body = marker + b"\x00" * 40  # pad out like a real administrative blob
-    blob_bytes = bytearray(pack_plain_blob(blob_index, [], dtype_code=5, page_size=page_size))
+    blob_bytes = bytearray(
+        pack_plain_blob(blob_index, [], dtype_code=5, page_size=page_size)
+    )
     # pack_plain_blob with an empty value list gives a bare 48-byte header
     # padded to one page; splice our marker payload directly after the header.
-    blob_bytes[48:48 + len(body)] = body
+    blob_bytes[48 : 48 + len(body)] = body
     return bytes(data) + bytes(blob_bytes)
 
 
@@ -103,7 +109,9 @@ def test_find_coordinate_systems_bad_magic_returns_empty(tmp_path):
 # -- find_channel_roles (docs/provenance/notes.md section 6.8b) --------------
 
 
-def _inject_channel_role_blob(data: bytes, blob_index: int, role: str, value: str, page_size: int) -> bytes:
+def _inject_channel_role_blob(
+    data: bytes, blob_index: int, role: str, value: str, page_size: int
+) -> bytes:
     """
     Append one plain (uncompressed) administrative blob at `blob_index`
     carrying a `DB_CHAN_{role}` marker (docs/provenance/notes.md section
@@ -114,10 +122,14 @@ def _inject_channel_role_blob(data: bytes, blob_index: int, role: str, value: st
     doesn't need to parse -- it just searches each administrative blob's
     raw bytes for the marker directly).
     """
-    marker = f"DB_CHAN_{role}".encode("ascii") + b"\x00" + value.encode("ascii") + b"\x00"
+    marker = (
+        f"DB_CHAN_{role}".encode("ascii") + b"\x00" + value.encode("ascii") + b"\x00"
+    )
     body = marker + b"\x00" * 40
-    blob_bytes = bytearray(pack_plain_blob(blob_index, [], dtype_code=5, page_size=page_size))
-    blob_bytes[48:48 + len(body)] = body
+    blob_bytes = bytearray(
+        pack_plain_blob(blob_index, [], dtype_code=5, page_size=page_size)
+    )
+    blob_bytes[48 : 48 + len(body)] = body
     return bytes(data) + bytes(blob_bytes)
 
 
@@ -128,9 +140,15 @@ LINES = [LineSpec("L100", data={"Easting": [1.0], "Northing": [2.0]})]
 def test_find_channel_roles_extracts_x_y_z(tmp_path):
     page_size = 256
     data = build_gdb_bytes(CHANNELS, LINES, page_size=page_size)
-    data = _inject_channel_role_blob(data, 50 * len(CHANNELS), "X", "Easting", page_size)
-    data = _inject_channel_role_blob(data, 51 * len(CHANNELS), "Y", "Northing", page_size)
-    data = _inject_channel_role_blob(data, 52 * len(CHANNELS), "Z", "Northing", page_size)
+    data = _inject_channel_role_blob(
+        data, 50 * len(CHANNELS), "X", "Easting", page_size
+    )
+    data = _inject_channel_role_blob(
+        data, 51 * len(CHANNELS), "Y", "Northing", page_size
+    )
+    data = _inject_channel_role_blob(
+        data, 52 * len(CHANNELS), "Z", "Northing", page_size
+    )
     path = tmp_path / "roles.gdb"
     path.write_bytes(data)
 
@@ -161,10 +179,14 @@ def test_find_channel_roles_none_for_blank_placeholder_value(tmp_path):
     assert find_channel_roles(str(path))["Z"] is None
 
 
-def test_find_channel_roles_ignores_a_stale_value_that_matches_no_real_channel(tmp_path):
+def test_find_channel_roles_ignores_a_stale_value_that_matches_no_real_channel(
+    tmp_path,
+):
     page_size = 256
     data = build_gdb_bytes(CHANNELS, LINES, page_size=page_size)
-    data = _inject_channel_role_blob(data, 50 * len(CHANNELS), "X", "NotARealChannel", page_size)
+    data = _inject_channel_role_blob(
+        data, 50 * len(CHANNELS), "X", "NotARealChannel", page_size
+    )
     path = tmp_path / "stale_only.gdb"
     path.write_bytes(data)
 
@@ -172,7 +194,9 @@ def test_find_channel_roles_ignores_a_stale_value_that_matches_no_real_channel(t
 
 
 @pytest.mark.parametrize("order", ["valid_first", "valid_last"])
-def test_find_channel_roles_resolves_stale_duplicates_regardless_of_position(tmp_path, order):
+def test_find_channel_roles_resolves_stale_duplicates_regardless_of_position(
+    tmp_path, order
+):
     """
     Regression test for a real finding (section 6.8b): this format's
     append-only blob storage can leave multiple, differing copies of the
@@ -185,11 +209,19 @@ def test_find_channel_roles_resolves_stale_duplicates_regardless_of_position(tmp
     page_size = 256
     data = build_gdb_bytes(CHANNELS, LINES, page_size=page_size)
     if order == "valid_first":
-        data = _inject_channel_role_blob(data, 50 * len(CHANNELS), "Y", "Northing", page_size)
-        data = _inject_channel_role_blob(data, 51 * len(CHANNELS), "Y", "StaleOldName", page_size)
+        data = _inject_channel_role_blob(
+            data, 50 * len(CHANNELS), "Y", "Northing", page_size
+        )
+        data = _inject_channel_role_blob(
+            data, 51 * len(CHANNELS), "Y", "StaleOldName", page_size
+        )
     else:
-        data = _inject_channel_role_blob(data, 50 * len(CHANNELS), "Y", "StaleOldName", page_size)
-        data = _inject_channel_role_blob(data, 51 * len(CHANNELS), "Y", "Northing", page_size)
+        data = _inject_channel_role_blob(
+            data, 50 * len(CHANNELS), "Y", "StaleOldName", page_size
+        )
+        data = _inject_channel_role_blob(
+            data, 51 * len(CHANNELS), "Y", "Northing", page_size
+        )
     path = tmp_path / f"stale_{order}.gdb"
     path.write_bytes(data)
 
@@ -205,8 +237,12 @@ def test_find_channel_roles_warns_and_returns_none_on_genuine_ambiguity(tmp_path
     """
     page_size = 256
     data = build_gdb_bytes(CHANNELS, LINES, page_size=page_size)
-    data = _inject_channel_role_blob(data, 50 * len(CHANNELS), "X", "Easting", page_size)
-    data = _inject_channel_role_blob(data, 51 * len(CHANNELS), "X", "Northing", page_size)
+    data = _inject_channel_role_blob(
+        data, 50 * len(CHANNELS), "X", "Easting", page_size
+    )
+    data = _inject_channel_role_blob(
+        data, 51 * len(CHANNELS), "X", "Northing", page_size
+    )
     path = tmp_path / "ambiguous.gdb"
     path.write_bytes(data)
 
@@ -226,7 +262,10 @@ def test_find_channel_roles_bad_magic_returns_all_none(tmp_path):
 
 
 def _reg_flat_kv_blob(
-    blob_index: int, keyvalues: dict, page_size: int, n_entries: int | None = None,
+    blob_index: int,
+    keyvalues: dict,
+    page_size: int,
+    n_entries: int | None = None,
 ) -> bytes:
     """
     One administrative blob shaped like a real REG object's flat
@@ -256,11 +295,13 @@ def _reg_flat_kv_blob(
     struct.pack_into("<i", blob, 8, n_pages)
     struct.pack_into("<i", blob, 12, blob_index)
     blob[44:48] = b"REG\x00"
-    struct.pack_into("<i", blob, 124, len(keyvalues) if n_entries is None else n_entries)
+    struct.pack_into(
+        "<i", blob, 124, len(keyvalues) if n_entries is None else n_entries
+    )
     for i, (key, value) in enumerate(keyvalues.items()):
         slot_start = 128 + 256 * i
         slot = key.encode("ascii") + b"\x00" + value.encode("ascii") + b"\x00"
-        blob[slot_start:slot_start + len(slot)] = slot
+        blob[slot_start : slot_start + len(slot)] = slot
     return bytes(blob)
 
 
@@ -277,7 +318,7 @@ def _reg_numeric_array_blob(blob_index: int, page_size: int) -> bytes:
     struct.pack_into("<i", blob, 8, n_pages)
     struct.pack_into("<i", blob, 12, blob_index)
     blob[44:48] = b"REG\x00"
-    blob[128:128 + len(values)] = values
+    blob[128 : 128 + len(values)] = values
     return bytes(blob)
 
 
@@ -297,7 +338,10 @@ def _reg_nested_object_blob(blob_index: int, page_size: int) -> bytes:
     return bytes(blob)
 
 
-SETTINGS_CHANNELS = [ChannelSpec("raw_mag", dtype_code=5), ChannelSpec("Easting", dtype_code=5)]
+SETTINGS_CHANNELS = [
+    ChannelSpec("raw_mag", dtype_code=5),
+    ChannelSpec("Easting", dtype_code=5),
+]
 SETTINGS_LINES = [LineSpec("L100", data={"raw_mag": [1.0], "Easting": [2.0]})]
 # build_real_layout_gdb_bytes defaults: one spare line slot; blobs_max passed below.
 _SETTINGS_LINES_MAX = len(SETTINGS_LINES) + 1
@@ -323,10 +367,16 @@ def _settings_file(tmp_path, objects, extra_symbols=None, page_size=512):
     """
     symbols = {slot: name for slot, name, _make in objects}
     symbols.update(extra_symbols or {})
-    admin = [make(_SETTINGS_DATA_SLOTS + slot, page_size) for slot, _name, make in objects]
+    admin = [
+        make(_SETTINGS_DATA_SLOTS + slot, page_size) for slot, _name, make in objects
+    ]
     data = build_real_layout_gdb_bytes(
-        SETTINGS_CHANNELS, SETTINGS_LINES, page_size=page_size,
-        blobs_max=_SETTINGS_BLOBS_MAX, blob_symbols=symbols, admin_blobs=admin,
+        SETTINGS_CHANNELS,
+        SETTINGS_LINES,
+        page_size=page_size,
+        blobs_max=_SETTINGS_BLOBS_MAX,
+        blob_symbols=symbols,
+        admin_blobs=admin,
     )
     path = tmp_path / "settings.gdb"
     path.write_bytes(data)
@@ -334,11 +384,16 @@ def _settings_file(tmp_path, objects, extra_symbols=None, page_size=512):
 
 
 def _kv(keyvalues):
-    return lambda blob_index, page_size: _reg_flat_kv_blob(blob_index, keyvalues, page_size)
+    return lambda blob_index, page_size: _reg_flat_kv_blob(
+        blob_index, keyvalues, page_size
+    )
 
 
 def test_find_channel_settings_extracts_flat_keyvalues(tmp_path):
-    path = _settings_file(tmp_path, [(0, _channel_handle(0), _kv({"UNITS": "nT", "LABEL": "Raw magnetics"}))])
+    path = _settings_file(
+        tmp_path,
+        [(0, _channel_handle(0), _kv({"UNITS": "nT", "LABEL": "Raw magnetics"}))],
+    )
     settings = find_channel_settings(path)
     assert settings == {"raw_mag": {"UNITS": "nT", "LABEL": "Raw magnetics"}}
 
@@ -364,7 +419,10 @@ def test_find_channel_settings_reads_only_the_declared_entries(tmp_path):
     key slots past the entry count at +124 are leftovers of an earlier
     version of the object, not settings."""
     make = lambda blob_index, page_size: _reg_flat_kv_blob(
-        blob_index, {"UNITS": "nT", "LABEL": "stale label"}, page_size, n_entries=1,
+        blob_index,
+        {"UNITS": "nT", "LABEL": "stale label"},
+        page_size,
+        n_entries=1,
     )
     path = _settings_file(tmp_path, [(0, _channel_handle(0), make)])
     assert find_channel_settings(path) == {"raw_mag": {"UNITS": "nT"}}
@@ -374,12 +432,19 @@ def test_find_channel_settings_ignores_an_object_rewritten_with_no_entries(tmp_p
     """Real (110 corpus objects, section 6.8c): an object whose count at
     +124 is 0, with slot 0's first 4 bytes zeroed and old keys still in
     the slots after it."""
+
     def make(blob_index, page_size):
-        blob = bytearray(_reg_flat_kv_blob(
-            blob_index, {"UNITS": "m", "LABEL": "old"}, page_size, n_entries=0,
-        ))
+        blob = bytearray(
+            _reg_flat_kv_blob(
+                blob_index,
+                {"UNITS": "m", "LABEL": "old"},
+                page_size,
+                n_entries=0,
+            )
+        )
         blob[128:132] = b"\x00" * 4  # "UNITS" -> "\0\0\0\0S"
         return bytes(blob)
+
     path = _settings_file(tmp_path, [(0, _channel_handle(0), make)])
     assert find_channel_settings(path) == {}
 
@@ -387,7 +452,9 @@ def test_find_channel_settings_ignores_an_object_rewritten_with_no_entries(tmp_p
 def test_find_channel_settings_skips_a_key_with_an_empty_value(tmp_path):
     """A real, confirmed case (section 6.8c): some keys (e.g. `CLASS`) are
     always a bare placeholder with no value in every real instance."""
-    path = _settings_file(tmp_path, [(0, _channel_handle(0), _kv({"CLASS": "", "UNITS": "m"}))])
+    path = _settings_file(
+        tmp_path, [(0, _channel_handle(0), _kv({"CLASS": "", "UNITS": "m"}))]
+    )
     assert find_channel_settings(path) == {"raw_mag": {"UNITS": "m"}}
 
 
@@ -406,7 +473,10 @@ def test_find_channel_settings_last_wins_and_warns_when_values_disagree(tmp_path
     of the same registry object -- the same phenomenon `find_channel_roles`
     handles for DB_CHAN_X/Y/Z (section 6.8b)."""
     handle = _channel_handle(0)
-    path = _settings_file(tmp_path, [(0, handle, _kv({"UNITS": "nT"})), (0, handle, _kv({"UNITS": "gamma"}))])
+    path = _settings_file(
+        tmp_path,
+        [(0, handle, _kv({"UNITS": "nT"})), (0, handle, _kv({"UNITS": "gamma"}))],
+    )
     with pytest.warns(GDBParseWarning, match=r"raw_mag.*UNITS"):
         settings = find_channel_settings(path)
     assert settings == {"raw_mag": {"UNITS": "gamma"}}  # last in chain order
@@ -414,7 +484,9 @@ def test_find_channel_settings_last_wins_and_warns_when_values_disagree(tmp_path
 
 def test_find_channel_settings_silent_when_duplicate_values_agree(tmp_path):
     handle = _channel_handle(0)
-    path = _settings_file(tmp_path, [(0, handle, _kv({"UNITS": "nT"})), (0, handle, _kv({"UNITS": "nT"}))])
+    path = _settings_file(
+        tmp_path, [(0, handle, _kv({"UNITS": "nT"})), (0, handle, _kv({"UNITS": "nT"}))]
+    )
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         settings = find_channel_settings(path)
@@ -429,7 +501,9 @@ def test_find_channel_settings_ignores_a_handle_with_no_real_channel(tmp_path):
     channels were dropped) should get that respected, not have every
     slot number assumed real.
     """
-    path = _settings_file(tmp_path, [(0, _channel_handle(1), _kv({"UNITS": "nT"}))])  # Easting
+    path = _settings_file(
+        tmp_path, [(0, _channel_handle(1), _kv({"UNITS": "nT"}))]
+    )  # Easting
     only_raw_mag = [c for c in read_channels(path) if c.name == "raw_mag"]
     assert find_channel_settings(path, channels=only_raw_mag) == {}
 
@@ -448,7 +522,9 @@ def test_find_channel_settings_skips_a_freed_symbol(tmp_path):
     name; the category, not the name, says whether it is live."""
     handle = _channel_handle(0)
     path = _settings_file(
-        tmp_path, [(0, handle, _kv({"UNITS": "nT"}))], extra_symbols={0: (handle, 0x10000)},
+        tmp_path,
+        [(0, handle, _kv({"UNITS": "nT"}))],
+        extra_symbols={0: (handle, 0x10000)},
     )
     assert find_channel_settings(path) == {}
 
@@ -472,7 +548,8 @@ def test_find_channel_settings_empty_without_a_blob_symbol_table(tmp_path):
 
 def test_read_blob_symbols_reads_live_names_only(tmp_path):
     path = _settings_file(
-        tmp_path, [(0, "__dbreg", _kv({"A": "b"}))],
+        tmp_path,
+        [(0, "__dbreg", _kv({"A": "b"}))],
         extra_symbols={1: "Display List", 2: ("__7", 0x10000)},
     )
     assert read_blob_symbols(path) == {0: "__dbreg", 1: "Display List"}
@@ -533,8 +610,16 @@ def _inject_ipj_blob_full(
     if slots is None:
         if central_meridian is not None:
             method = 11 if method is None else method
-            slots = [latitude_of_origin, central_meridian, None, None,
-                     scale_factor, false_easting, false_northing, None]
+            slots = [
+                latitude_of_origin,
+                central_meridian,
+                None,
+                None,
+                scale_factor,
+                false_easting,
+                false_northing,
+                None,
+            ]
         else:
             method = 1 if method is None else method
             slots = [None] * 8
@@ -546,12 +631,12 @@ def _inject_ipj_blob_full(
     struct.pack_into("<i", blob, 12, blob_index)
     blob[44:48] = b"IPJ\x00"
     marker = gate_tag + (1).to_bytes(4, "little") + name.encode("ascii") + b"\x00"
-    blob[96:96 + len(marker)] = marker
+    blob[96 : 96 + len(marker)] = marker
     struct.pack_into("<i", blob, 168, method)
 
     def write_cstr(offset, s):
         enc = s.encode("ascii") + b"\x00"
-        blob[offset:offset + len(enc)] = enc
+        blob[offset : offset + len(enc)] = enc
 
     write_cstr(180, datum_name)
     write_cstr(244, ellipsoid_name)
@@ -570,36 +655,57 @@ def _inject_ipj_blob_full(
 
 
 _UTM54S = {
-    "name": "WGS 84 / UTM zone 54S", "datum_name": "WGS 84", "ellipsoid_name": "WGS 84",
-    "semi_major_axis": 6378137.0, "eccentricity": 0.0818191908426215,
-    "central_meridian": 141.0, "scale_factor": 0.9996, "false_easting": 500000.0, "false_northing": 10000000.0,
+    "name": "WGS 84 / UTM zone 54S",
+    "datum_name": "WGS 84",
+    "ellipsoid_name": "WGS 84",
+    "semi_major_axis": 6378137.0,
+    "eccentricity": 0.0818191908426215,
+    "central_meridian": 141.0,
+    "scale_factor": 0.9996,
+    "false_easting": 500000.0,
+    "false_northing": 10000000.0,
 }
 
 
 def test_find_projection_parameters_extracts_a_full_projection(tmp_path):
     page_size = 1024
     data = build_gdb_bytes(CHANNELS, LINES, page_size=page_size)
-    data = _inject_ipj_blob_full(data, 50, page_size, projection_name="UTM zone 54S", **_UTM54S)
+    data = _inject_ipj_blob_full(
+        data, 50, page_size, projection_name="UTM zone 54S", **_UTM54S
+    )
     path = tmp_path / "ipj.gdb"
     path.write_bytes(data)
 
     result = find_projection_parameters(str(path))
     assert result == {
         "WGS 84 / UTM zone 54S": ProjectionParameters(
-            name="WGS 84 / UTM zone 54S", datum_name="WGS 84", ellipsoid_name="WGS 84",
-            datum_transform_name=None, semi_major_axis=6378137.0, eccentricity=0.0818191908426215,
-            central_meridian=141.0, scale_factor=0.9996, false_easting=500000.0, false_northing=10000000.0,
-            method_code=11, latitude_of_origin=0.0,
+            name="WGS 84 / UTM zone 54S",
+            datum_name="WGS 84",
+            ellipsoid_name="WGS 84",
+            datum_transform_name=None,
+            semi_major_axis=6378137.0,
+            eccentricity=0.0818191908426215,
+            central_meridian=141.0,
+            scale_factor=0.9996,
+            false_easting=500000.0,
+            false_northing=10000000.0,
+            method_code=11,
+            latitude_of_origin=0.0,
             parameters=(0.0, 141.0, None, None, 0.9996, 500000.0, 10000000.0, None),
             method="Transverse Mercator",
             method_parameters={
-                "latitude_of_natural_origin": 0.0, "longitude_of_natural_origin": 141.0,
-                "scale_factor_at_natural_origin": 0.9996, "false_easting": 500000.0,
+                "latitude_of_natural_origin": 0.0,
+                "longitude_of_natural_origin": 141.0,
+                "scale_factor_at_natural_origin": 0.9996,
+                "false_easting": 500000.0,
                 "false_northing": 10000000.0,
             },
             parameter_source="binary",
-            prime_meridian=0.0, datum_transform_parameters=None,
-            units_name="m", units_factor=1.0, projection_name="UTM zone 54S",
+            prime_meridian=0.0,
+            datum_transform_parameters=None,
+            units_name="m",
+            units_factor=1.0,
+            projection_name="UTM zone 54S",
         )
     }
 
@@ -610,8 +716,14 @@ def test_find_projection_parameters_reads_a_nonzero_latitude_of_origin(tmp_path)
     slot 0 (+588)."""
     page_size = 1024
     data = build_gdb_bytes(CHANNELS, LINES, page_size=page_size)
-    fields = dict(_UTM54S, name="WGS 84 / *tm_afghan", central_meridian=66.0,
-                  false_easting=0.0, false_northing=0.0, latitude_of_origin=34.0)
+    fields = dict(
+        _UTM54S,
+        name="WGS 84 / *tm_afghan",
+        central_meridian=66.0,
+        false_easting=0.0,
+        false_northing=0.0,
+        latitude_of_origin=34.0,
+    )
     data = _inject_ipj_blob_full(data, 50, page_size, **fields)
     path = tmp_path / "ipj.gdb"
     path.write_bytes(data)
@@ -632,7 +744,12 @@ def test_find_projection_parameters_reads_lambert_slots_by_method(tmp_path):
     data = build_gdb_bytes(CHANNELS, LINES, page_size=page_size)
     fields = dict(_UTM54S, name="WGS 84 / *lcc_afghan")
     data = _inject_ipj_blob_full(
-        data, 50, page_size, method=3, slots=[30.0, 38.0, 0.0, 66.0, None, 0.0, 0.0, None], **fields,
+        data,
+        50,
+        page_size,
+        method=3,
+        slots=[30.0, 38.0, 0.0, 66.0, None, 0.0, 0.0, None],
+        **fields,
     )
     path = tmp_path / "ipj.gdb"
     path.write_bytes(data)
@@ -653,14 +770,27 @@ def test_find_projection_parameters_reads_polar_stereographic_slots(tmp_path):
     data = build_gdb_bytes(CHANNELS, LINES, page_size=page_size)
     fields = dict(_UTM54S, name="WGS 84 / *bas_polar")
     data = _inject_ipj_blob_full(
-        data, 50, page_size, method=14, slots=[-71.0, 0.0, None, None, 0.994, 0.0, 2082760.109, None], **fields,
+        data,
+        50,
+        page_size,
+        method=14,
+        slots=[-71.0, 0.0, None, None, 0.994, 0.0, 2082760.109, None],
+        **fields,
     )
     path = tmp_path / "ipj.gdb"
     path.write_bytes(data)
 
     params = find_projection_parameters(str(path))["WGS 84 / *bas_polar"]
-    assert (params.method_code, params.latitude_of_origin, params.central_meridian) == (14, -71.0, 0.0)
-    assert (params.scale_factor, params.false_easting, params.false_northing) == (0.994, 0.0, 2082760.109)
+    assert (params.method_code, params.latitude_of_origin, params.central_meridian) == (
+        14,
+        -71.0,
+        0.0,
+    )
+    assert (params.scale_factor, params.false_easting, params.false_northing) == (
+        0.994,
+        0.0,
+        2082760.109,
+    )
 
 
 def test_find_projection_parameters_names_nothing_for_an_unknown_method(tmp_path):
@@ -680,12 +810,20 @@ def test_find_projection_parameters_names_nothing_for_an_unknown_method(tmp_path
     assert params.parameters == tuple(slots)
 
 
-def test_find_projection_parameters_ellipsoid_only_object_gives_none_projection_fields(tmp_path):
+def test_find_projection_parameters_ellipsoid_only_object_gives_none_projection_fields(
+    tmp_path,
+):
     page_size = 1024
     data = build_gdb_bytes(CHANNELS, LINES, page_size=page_size)
     data = _inject_ipj_blob_full(
-        data, 50, page_size, name="GDA2020", datum_name="GDA2020",
-        ellipsoid_name="GRS 1980", semi_major_axis=6378137.0, eccentricity=0.0818191910428158,
+        data,
+        50,
+        page_size,
+        name="GDA2020",
+        datum_name="GDA2020",
+        ellipsoid_name="GRS 1980",
+        semi_major_axis=6378137.0,
+        eccentricity=0.0818191910428158,
         # central_meridian/scale/easting/northing left None -> written as the real dummy sentinel
     )
     path = tmp_path / "ipj.gdb"
@@ -699,28 +837,44 @@ def test_find_projection_parameters_ellipsoid_only_object_gives_none_projection_
     assert params.false_northing is None
 
 
-def test_find_projection_parameters_transform_name_none_without_a_real_transform(tmp_path):
+def test_find_projection_parameters_transform_name_none_without_a_real_transform(
+    tmp_path,
+):
     """A datum already stated in WGS 84 has nothing to transform (section
     6.7b's correction) -- whatever short string sits at +332 there (here,
     the datum's own name) must not be mistaken for a real transform name."""
     page_size = 1024
     data = build_gdb_bytes(CHANNELS, LINES, page_size=page_size)
-    data = _inject_ipj_blob_full(data, 50, page_size, datum_transform_name="WGS 84", **_UTM54S)
+    data = _inject_ipj_blob_full(
+        data, 50, page_size, datum_transform_name="WGS 84", **_UTM54S
+    )
     path = tmp_path / "ipj.gdb"
     path.write_bytes(data)
 
-    assert find_projection_parameters(str(path))["WGS 84 / UTM zone 54S"].datum_transform_name is None
+    assert (
+        find_projection_parameters(str(path))[
+            "WGS 84 / UTM zone 54S"
+        ].datum_transform_name
+        is None
+    )
 
 
 def test_find_projection_parameters_extracts_a_real_transform_name(tmp_path):
     page_size = 1024
     data = build_gdb_bytes(CHANNELS, LINES, page_size=page_size)
     fields = dict(_UTM54S, name="NAD83 / UTM zone 17N", datum_name="NAD83")
-    data = _inject_ipj_blob_full(data, 50, page_size, datum_transform_name="NAD83 to WGS 84 (1)", **fields)
+    data = _inject_ipj_blob_full(
+        data, 50, page_size, datum_transform_name="NAD83 to WGS 84 (1)", **fields
+    )
     path = tmp_path / "ipj.gdb"
     path.write_bytes(data)
 
-    assert find_projection_parameters(str(path))["NAD83 / UTM zone 17N"].datum_transform_name == "NAD83 to WGS 84 (1)"
+    assert (
+        find_projection_parameters(str(path))[
+            "NAD83 / UTM zone 17N"
+        ].datum_transform_name
+        == "NAD83 to WGS 84 (1)"
+    )
 
 
 def test_find_projection_parameters_last_wins_and_warns_when_they_disagree(tmp_path):
@@ -734,7 +888,9 @@ def test_find_projection_parameters_last_wins_and_warns_when_they_disagree(tmp_p
 
     with pytest.warns(GDBParseWarning, match=r"WGS 84 / UTM zone 54S"):
         result = find_projection_parameters(str(path))
-    assert result["WGS 84 / UTM zone 54S"].central_meridian == 147.0  # last in chain order
+    assert (
+        result["WGS 84 / UTM zone 54S"].central_meridian == 147.0
+    )  # last in chain order
 
 
 def test_find_projection_parameters_silent_when_duplicates_agree(tmp_path):
@@ -771,8 +927,19 @@ def test_find_projection_parameters_bad_magic_returns_empty(tmp_path):
 # An Oblique Stereographic system (Amersfoort / RD New's public EPSG
 # values) under a method code this reader has no slot layout for.
 _RD_NEW_NAME = "Amersfoort / RD New"
-_RD_NEW_SLOTS = [52.1561605555556, 5.38763888888889, None, None, 0.9999079, 155000.0, 463000.0, None]
-_RD_NEW_TEXT = '"Oblique Stereographic",52.1561605555556,5.38763888888889,0.9999079,155000,463000'
+_RD_NEW_SLOTS = [
+    52.1561605555556,
+    5.38763888888889,
+    None,
+    None,
+    0.9999079,
+    155000.0,
+    463000.0,
+    None,
+]
+_RD_NEW_TEXT = (
+    '"Oblique Stereographic",52.1561605555556,5.38763888888889,0.9999079,155000,463000'
+)
 
 
 def _projection_file(tmp_path, method, slots, texts, **fields):
@@ -782,10 +949,14 @@ def _projection_file(tmp_path, method, slots, texts, **fields):
     page_size = 1024
     fields = dict(_UTM54S, **fields)
     data = build_gdb_bytes(CHANNELS, LINES, page_size=page_size)
-    data = _inject_ipj_blob_full(data, 50, page_size, method=method, slots=slots, **fields)
+    data = _inject_ipj_blob_full(
+        data, 50, page_size, method=method, slots=slots, **fields
+    )
     for i, text in enumerate(texts):
         data += _reg_flat_kv_blob(
-            51 + i, {"_PJ_NAME": f'"{fields["name"]}"', "_PJ_PROJECTION": text}, page_size,
+            51 + i,
+            {"_PJ_NAME": f'"{fields["name"]}"', "_PJ_PROJECTION": text},
+            page_size,
         )
     path = tmp_path / "ipj.gdb"
     path.write_bytes(data)
@@ -796,7 +967,9 @@ def test_find_projection_parameters_names_an_unseen_method_from_its_text(tmp_pat
     """GXF Table 1 lists a method's parameters in order, unused ones
     omitted; the binary keeps those as unset slots. The text therefore
     names the binary's set slots in order, whatever the method code."""
-    path = _projection_file(tmp_path, 99, _RD_NEW_SLOTS, [_RD_NEW_TEXT], name=_RD_NEW_NAME)
+    path = _projection_file(
+        tmp_path, 99, _RD_NEW_SLOTS, [_RD_NEW_TEXT], name=_RD_NEW_NAME
+    )
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         params = find_projection_parameters(path)[_RD_NEW_NAME]
@@ -824,12 +997,18 @@ def test_find_projection_parameters_takes_values_from_the_binary_not_the_text(tm
     assert params.method_parameters["latitude_of_natural_origin"] == 52.15616055555562
 
 
-def test_find_projection_parameters_ignores_text_that_disagrees_with_the_binary(tmp_path):
+def test_find_projection_parameters_ignores_text_that_disagrees_with_the_binary(
+    tmp_path,
+):
     text = '"Oblique Stereographic",52.1561605555556,5.38763888888889,0.9999079,155000,999999'
     path = _projection_file(tmp_path, 99, _RD_NEW_SLOTS, [text], name=_RD_NEW_NAME)
     with pytest.warns(GDBParseWarning, match="does not match its IPJ binary"):
         params = find_projection_parameters(path)[_RD_NEW_NAME]
-    assert (params.method, params.method_parameters, params.parameter_source) == (None, {}, None)
+    assert (params.method, params.method_parameters, params.parameter_source) == (
+        None,
+        {},
+        None,
+    )
     assert params.parameters == tuple(_RD_NEW_SLOTS)
 
 
@@ -837,7 +1016,9 @@ def test_find_projection_parameters_uses_the_text_that_matches(tmp_path):
     """A stale text for the same name (append-only storage) is passed
     over, without a warning, when another one matches."""
     stale = '"Oblique Stereographic",0,0,1,0,0'
-    path = _projection_file(tmp_path, 99, _RD_NEW_SLOTS, [_RD_NEW_TEXT, stale], name=_RD_NEW_NAME)
+    path = _projection_file(
+        tmp_path, 99, _RD_NEW_SLOTS, [_RD_NEW_TEXT, stale], name=_RD_NEW_NAME
+    )
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         params = find_projection_parameters(path)[_RD_NEW_NAME]
@@ -861,19 +1042,27 @@ def test_find_projection_parameters_text_method_outside_table_1_is_unnamed(tmp_p
     slots = [1.0, 2.0, None, None, None, None, None, None]
     path = _projection_file(tmp_path, 99, slots, ['"*My projection",1,2'])
     params = find_projection_parameters(path)["WGS 84 / UTM zone 54S"]
-    assert (params.method, params.method_parameters, params.parameter_source) == ("*My projection", {}, None)
+    assert (params.method, params.method_parameters, params.parameter_source) == (
+        "*My projection",
+        {},
+        None,
+    )
 
 
 def test_find_projection_parameters_known_code_with_matching_text(tmp_path):
     """Real (every text-bearing object in the corpus, 43 of 43): the text
     and the confirmed binary layout name the same slots."""
     slots = [-71.0, 0.0, None, None, 0.994, 0.0, 2082760.109, None]
-    path = _projection_file(tmp_path, 14, slots, ['"Polar Stereographic",-71,0,0.994,0,2082760.109'])
+    path = _projection_file(
+        tmp_path, 14, slots, ['"Polar Stereographic",-71,0,0.994,0,2082760.109']
+    )
     params = find_projection_parameters(path)["WGS 84 / UTM zone 54S"]
     assert params.parameter_source == "text"
     assert params.method_parameters == {
-        "latitude_of_natural_origin": -71.0, "longitude_of_natural_origin": 0.0,
-        "scale_factor_at_natural_origin": 0.994, "false_easting": 0.0,
+        "latitude_of_natural_origin": -71.0,
+        "longitude_of_natural_origin": 0.0,
+        "scale_factor_at_natural_origin": 0.994,
+        "false_easting": 0.0,
         "false_northing": 2082760.109,
     }
 
@@ -886,8 +1075,10 @@ def test_find_projection_parameters_lambert_binary_layout_names(tmp_path):
     assert params.method_parameters == {
         "latitude_of_first_standard_parallel": 30.0,
         "latitude_of_second_standard_parallel": 38.0,
-        "latitude_of_false_origin": 0.0, "longitude_of_false_origin": 66.0,
-        "easting_at_false_origin": 0.0, "northing_at_false_origin": 0.0,
+        "latitude_of_false_origin": 0.0,
+        "longitude_of_false_origin": 66.0,
+        "easting_at_false_origin": 0.0,
+        "northing_at_false_origin": 0.0,
     }
 
 
@@ -895,14 +1086,24 @@ def test_find_projection_parameters_geographic(tmp_path):
     page_size = 1024
     data = build_gdb_bytes(CHANNELS, LINES, page_size=page_size)
     data = _inject_ipj_blob_full(
-        data, 50, page_size, name="GDA2020", datum_name="GDA2020",
-        ellipsoid_name="GRS 1980", semi_major_axis=6378137.0, eccentricity=0.0818191910428158,
+        data,
+        50,
+        page_size,
+        name="GDA2020",
+        datum_name="GDA2020",
+        ellipsoid_name="GRS 1980",
+        semi_major_axis=6378137.0,
+        eccentricity=0.0818191910428158,
         units=("dega", 1.0),
     )
     path = tmp_path / "ipj.gdb"
     path.write_bytes(data)
     params = find_projection_parameters(str(path))["GDA2020"]
-    assert (params.method, params.method_parameters, params.parameter_source) == ("Geographic", {}, "binary")
+    assert (params.method, params.method_parameters, params.parameter_source) == (
+        "Geographic",
+        {},
+        "binary",
+    )
     assert (params.units_name, params.projection_name) == ("dega", None)
 
 
@@ -911,13 +1112,32 @@ def test_find_projection_parameters_converts_the_datum_transform_to_gxf_units(tm
     radians and scale as a multiplier; the registry text, and GXF, use
     arc-seconds and ppm. `AGD66 to WGS 84 (12)`'s values."""
     arcsec = math.pi / 180.0 / 3600.0
-    raw = (-129.193, -41.212, 130.73, 0.246 * arcsec, 0.374 * arcsec, 0.329 * arcsec, 0.999997045)
-    fields = {"name": "AGD66 / AMG zone 54", "datum_name": "AGD66", "datum_transform_name": "AGD66 to WGS 84 (12)"}
-    path = _projection_file(tmp_path, 11, [0.0, 141.0, None, None, 0.9996, 500000.0, 10000000.0, None],
-                            [], transform=raw, **fields)
+    raw = (
+        -129.193,
+        -41.212,
+        130.73,
+        0.246 * arcsec,
+        0.374 * arcsec,
+        0.329 * arcsec,
+        0.999997045,
+    )
+    fields = {
+        "name": "AGD66 / AMG zone 54",
+        "datum_name": "AGD66",
+        "datum_transform_name": "AGD66 to WGS 84 (12)",
+    }
+    path = _projection_file(
+        tmp_path,
+        11,
+        [0.0, 141.0, None, None, 0.9996, 500000.0, 10000000.0, None],
+        [],
+        transform=raw,
+        **fields,
+    )
     params = find_projection_parameters(path)["AGD66 / AMG zone 54"]
     assert params.datum_transform_parameters == pytest.approx(
-        (-129.193, -41.212, 130.73, 0.246, 0.374, 0.329, -2.955), abs=1e-9,
+        (-129.193, -41.212, 130.73, 0.246, 0.374, 0.329, -2.955),
+        abs=1e-9,
     )
 
 
@@ -925,8 +1145,15 @@ def test_find_projection_parameters_no_transform_is_none(tmp_path):
     """Real (5 corpus objects, all without a transform name): dX holds
     the unset sentinel and the rest keep their defaults (0, and 1 for
     the scale)."""
-    path = _projection_file(tmp_path, 11, [0.0, 141.0, None, None, 0.9996, 500000.0, 10000000.0, None], [])
-    assert find_projection_parameters(path)["WGS 84 / UTM zone 54S"].datum_transform_parameters is None
+    path = _projection_file(
+        tmp_path, 11, [0.0, 141.0, None, None, 0.9996, 500000.0, 10000000.0, None], []
+    )
+    assert (
+        find_projection_parameters(path)[
+            "WGS 84 / UTM zone 54S"
+        ].datum_transform_parameters
+        is None
+    )
 
 
 # -- find_channel_makers / find_display_lists (docs/spec.md section 9) --------
@@ -943,20 +1170,33 @@ def _maker_record(tool: str, label: str, text: bytes) -> bytes:
     label_b = label.encode("latin-1") + b"\x00"
     body += struct.pack("<i", len(label_b)) + label_b
     body += text + b"\x1a"
-    member = b"\xff\x00\xe1\x1e" + struct.pack("<iii", len(body) + 4, 0, 1) + bytes(16) + bytes(body)
-    obj = (b"\xff\x00\xf0\x0f" + struct.pack("<iii", len(member) + 4, 0, 1)
-           + b"MAKER".ljust(16, b"\x00") + member)
+    member = (
+        b"\xff\x00\xe1\x1e"
+        + struct.pack("<iii", len(body) + 4, 0, 1)
+        + bytes(16)
+        + bytes(body)
+    )
+    obj = (
+        b"\xff\x00\xf0\x0f"
+        + struct.pack("<iii", len(member) + 4, 0, 1)
+        + b"MAKER".ljust(16, b"\x00")
+        + member
+    )
     return obj
 
 
-def _reg_maker_blob(blob_index: int, page_size: int, maker: bytes, keyvalues: dict | None = None) -> bytes:
+def _reg_maker_blob(
+    blob_index: int, page_size: int, maker: bytes, keyvalues: dict | None = None
+) -> bytes:
     """A REG object with `keyvalues` entries followed by one nested object
     (`maker`), its payload length at +24 set to end exactly there."""
     keyvalues = keyvalues or {}
     n = len(keyvalues)
     content = bytearray()
     for key, value in keyvalues.items():
-        slot = (key.encode("ascii") + b"\x00" + value.encode("ascii") + b"\x00").ljust(256, b"\x00")
+        slot = (key.encode("ascii") + b"\x00" + value.encode("ascii") + b"\x00").ljust(
+            256, b"\x00"
+        )
         content += slot
     content += struct.pack("<i", 1) + maker
     end = 128 + len(content)
@@ -973,12 +1213,16 @@ def _reg_maker_blob(blob_index: int, page_size: int, maker: bytes, keyvalues: di
     return bytes(blob)
 
 
-def _display_list_blob(blob_index: int, page_size: int, records, width: int = 82) -> bytes:
+def _display_list_blob(
+    blob_index: int, page_size: int, records, width: int = 82
+) -> bytes:
     """A `Display List` object: a VV of `width`-byte `name\\0handle\\0`
     records after the `00 1a cc ff VV  ` block."""
     vv = b"\x00\x1a\xcc\xffVV  " + struct.pack("<iii", 0, -width, len(records))
     for name, handle in records:
-        vv += (name.encode("latin-1") + b"\x00" + str(handle).encode("ascii") + b"\x00").ljust(width, b"\x00")
+        vv += (
+            name.encode("latin-1") + b"\x00" + str(handle).encode("ascii") + b"\x00"
+        ).ljust(width, b"\x00")
     start = 100
     end = start + len(vv)
     n_pages = max(1, math.ceil(end / page_size))
@@ -992,28 +1236,42 @@ def _display_list_blob(blob_index: int, page_size: int, records, width: int = 82
     return bytes(blob)
 
 
-_NEWCHAN_TEXT = (b"\xef\xbb\xbfNEWCHAN.DISPWIDTH=\"10\"\r\nNEWCHAN.NAME=\"raw_mag\"\r\n"
-                 b"NEWCHAN.FORMULA=\"a=\"\"b\"\"\"\r\n")
+_NEWCHAN_TEXT = (
+    b'\xef\xbb\xbfNEWCHAN.DISPWIDTH="10"\r\nNEWCHAN.NAME="raw_mag"\r\n'
+    b'NEWCHAN.FORMULA="a=""b"""\r\n'
+)
 
 
 def test_find_channel_makers_decodes_tool_label_and_parameters(tmp_path):
     make = lambda blob_index, page_size: _reg_maker_blob(
-        blob_index, page_size, _maker_record("newchan.gx", "New channel", _NEWCHAN_TEXT),
+        blob_index,
+        page_size,
+        _maker_record("newchan.gx", "New channel", _NEWCHAN_TEXT),
     )
     path = _settings_file(tmp_path, [(0, _channel_handle(0), make)])
     makers = find_channel_makers(path)
-    assert makers == {"raw_mag": ChannelMaker(
-        tool="newchan.gx", label="New channel",
-        parameters={"NEWCHAN.DISPWIDTH": "10", "NEWCHAN.NAME": "raw_mag", "NEWCHAN.FORMULA": 'a=""b""'},
-    )}
+    assert makers == {
+        "raw_mag": ChannelMaker(
+            tool="newchan.gx",
+            label="New channel",
+            parameters={
+                "NEWCHAN.DISPWIDTH": "10",
+                "NEWCHAN.NAME": "raw_mag",
+                "NEWCHAN.FORMULA": 'a=""b""',
+            },
+        )
+    }
 
 
 def test_find_channel_makers_after_entries_and_without_a_bom(tmp_path):
     """The record follows the object's key/value entries; the 2004-2006
     files write the parameter text as plain ASCII without a BOM."""
     make = lambda blob_index, page_size: _reg_maker_blob(
-        blob_index, page_size,
-        _maker_record("gx\\copy.gx", "Copy channel", b'COPY.FROM="lon"\r\nCOPY.TO="longitude"\r\n'),
+        blob_index,
+        page_size,
+        _maker_record(
+            "gx\\copy.gx", "Copy channel", b'COPY.FROM="lon"\r\nCOPY.TO="longitude"\r\n'
+        ),
         keyvalues={"LABEL": "Longitude"},
     )
     path = _settings_file(tmp_path, [(0, _channel_handle(1), make)])
@@ -1027,7 +1285,9 @@ def test_find_channel_makers_empty_parameter_set(tmp_path):
     """Real (24 corpus records): a tool that recorded no parameters stores
     only the BOM and 0x1A."""
     make = lambda blob_index, page_size: _reg_maker_blob(
-        blob_index, page_size, _maker_record("grboug.gx", "Free-air and Bouguer anomaly", b"\xef\xbb\xbf"),
+        blob_index,
+        page_size,
+        _maker_record("grboug.gx", "Free-air and Bouguer anomaly", b"\xef\xbb\xbf"),
     )
     path = _settings_file(tmp_path, [(0, _channel_handle(0), make)])
     assert find_channel_makers(path)["raw_mag"].parameters == {}
@@ -1043,23 +1303,32 @@ def test_find_display_lists_resolves_handles_to_current_names(tmp_path):
     the stored name is a cached label that a later rename leaves behind."""
     raw_mag, easting = (int(_channel_handle(i)[2:]) for i in (0, 1))
     make = lambda blob_index, page_size: _display_list_blob(
-        blob_index, page_size, [("raw_mag", raw_mag), ("East_old", easting), ("gone", 9999)],
+        blob_index,
+        page_size,
+        [("raw_mag", raw_mag), ("East_old", easting), ("gone", 9999)],
     )
     path = _settings_file(tmp_path, [(1, "Display List", make)])
-    assert find_display_lists(path) == [[
-        DisplayListEntry(label="raw_mag", handle=raw_mag, channel="raw_mag"),
-        DisplayListEntry(label="East_old", handle=easting, channel="Easting"),
-        DisplayListEntry(label="gone", handle=9999, channel=None),
-    ]]
+    assert find_display_lists(path) == [
+        [
+            DisplayListEntry(label="raw_mag", handle=raw_mag, channel="raw_mag"),
+            DisplayListEntry(label="East_old", handle=easting, channel="Easting"),
+            DisplayListEntry(label="gone", handle=9999, channel=None),
+        ]
+    ]
 
 
 def test_find_display_lists_reads_130_byte_records(tmp_path):
     raw_mag = int(_channel_handle(0)[2:])
     make = lambda blob_index, page_size: _display_list_blob(
-        blob_index, page_size, [("raw_mag", raw_mag)], width=130,
+        blob_index,
+        page_size,
+        [("raw_mag", raw_mag)],
+        width=130,
     )
     path = _settings_file(tmp_path, [(1, "Display List", make)])
-    assert find_display_lists(path) == [[DisplayListEntry("raw_mag", raw_mag, "raw_mag")]]
+    assert find_display_lists(path) == [
+        [DisplayListEntry("raw_mag", raw_mag, "raw_mag")]
+    ]
 
 
 def test_find_display_lists_none_present(tmp_path):

@@ -24,11 +24,13 @@ from pygdb.gdb_reader import BLOB_HEADER_SIZE, GDBParseWarning, _parse_blob_head
 
 
 def test_plain_blob_fiducial_pair_at_plus_24():
-    raw = helpers.pack_plain_blob(0, [1.0, 2.0, 3.0], 5, fid_start=70929.2, fid_increment=0.1)
+    raw = helpers.pack_plain_blob(
+        0, [1.0, 2.0, 3.0], 5, fid_start=70929.2, fid_increment=0.1
+    )
     blob = _parse_blob_header(raw[:BLOB_HEADER_SIZE], 0)
     assert blob.fid_start == 70929.2
     assert blob.fid_increment == 0.1
-    assert blob.row_count == 3            # the field after the pair is untouched
+    assert blob.row_count == 3  # the field after the pair is untouched
 
 
 def test_plain_blob_default_fixture_is_zero_start_unit_step():
@@ -48,7 +50,9 @@ def test_compressed_blob_fiducial_pair_at_plus_32():
 
 
 def test_administrative_blob_has_no_fiducial_pair():
-    raw = bytearray(helpers.pack_plain_blob(0, [1.0], 5, fid_start=5.0, fid_increment=1.0))
+    raw = bytearray(
+        helpers.pack_plain_blob(0, [1.0], 5, fid_start=5.0, fid_increment=1.0)
+    )
     struct.pack_into("<i", raw, 20, 100)
     blob = _parse_blob_header(bytes(raw[:BLOB_HEADER_SIZE]), 0)
     assert (blob.fid_start, blob.fid_increment) == (None, None)
@@ -57,15 +61,25 @@ def test_administrative_blob_has_no_fiducial_pair():
 @pytest.mark.parametrize("type_code", [4670802, 999, -1000])
 def test_plain_blob_without_a_valid_type_code_has_no_fiducial_pair(type_code):
     """An older file whose header tail isn't this layout (+44 not a GS_* code) gives None."""
-    raw = bytearray(helpers.pack_plain_blob(0, [1.0], 5, fid_start=5.0, fid_increment=1.0))
+    raw = bytearray(
+        helpers.pack_plain_blob(0, [1.0], 5, fid_start=5.0, fid_increment=1.0)
+    )
     struct.pack_into("<i", raw, 44, type_code)
     blob = _parse_blob_header(bytes(raw[:BLOB_HEADER_SIZE]), 0)
     assert (blob.fid_start, blob.fid_increment) == (None, None)
 
 
-@pytest.mark.parametrize("start,increment", [
-    (0.0, 0.0), (0.0, -0.1), (0.0, math.nan), (0.0, math.inf), (math.nan, 1.0), (math.inf, 1.0),
-])
+@pytest.mark.parametrize(
+    "start,increment",
+    [
+        (0.0, 0.0),
+        (0.0, -0.1),
+        (0.0, math.nan),
+        (0.0, math.inf),
+        (math.nan, 1.0),
+        (math.inf, 1.0),
+    ],
+)
 def test_unusable_fiducial_pair_is_none(start, increment):
     raw = helpers.pack_plain_blob(0, [1.0], 5, fid_start=start, fid_increment=increment)
     blob = _parse_blob_header(raw[:BLOB_HEADER_SIZE], 0)
@@ -127,17 +141,21 @@ def test_compressed_line_with_a_tenth_fiducial_step_keeps_its_channels(tmp_path)
     with no warning. `read` by name still worked.
     """
     channels = [ChannelSpec("T", dtype_code=5), ChannelSpec("Z", dtype_code=5)]
-    lines = [LineSpec(
-        "L100",
-        data={"T": [100.0, 100.1, 100.2], "Z": [1.0, 2.0, 3.0]},
-        fiducials={"T": (100.0, 0.1), "Z": (100.0, 0.1)},
-    )]
+    lines = [
+        LineSpec(
+            "L100",
+            data={"T": [100.0, 100.1, 100.2], "Z": [1.0, 2.0, 3.0]},
+            fiducials={"T": (100.0, 0.1), "Z": (100.0, 0.1)},
+        )
+    ]
     path = tmp_path / "tenth.gdb"
     path.write_bytes(build_gdb_bytes(channels, lines, compressed=True))
     db = GDB(str(path))
 
     blob = next(iter(db._ensure_blob_index().values()))
-    assert blob.reserved_200 == 202 and blob.row_count < 0      # what tripped the old filter
+    assert (
+        blob.reserved_200 == 202 and blob.row_count < 0
+    )  # what tripped the old filter
 
     assert db.channels_on_line("L100") == ["T", "Z"]
     assert [c.name for c, _v in db.iter_line("L100")] == ["T", "Z"]

@@ -25,7 +25,16 @@ COMPRESSED_BLOB_HEADER_SIZE = 56
 CHUNK_MAGIC = bytes.fromhex("0f0efffe12345678")
 
 GS_TYPE_STRUCT = {
-    0: "b", 1: "H", 2: "h", 3: "i", 4: "f", 5: "d", 6: "B", 7: "I", 8: "q", 9: "Q",
+    0: "b",
+    1: "H",
+    2: "h",
+    3: "i",
+    4: "f",
+    5: "d",
+    6: "B",
+    7: "I",
+    8: "q",
+    9: "Q",
 }
 
 MARKER_COMPRESSED = -186263865
@@ -49,14 +58,16 @@ def pack_channel_record(
 ) -> bytes:
     """One 128-byte channel-table record (docs/spec.md section 3.1)."""
     rec = bytearray(SYMBOL_RECORD_SIZE)
-    rec[8:8 + 64] = pad_name(name, 64)
+    rec[8 : 8 + 64] = pad_name(name, 64)
     struct.pack_into("<h", rec, 84, dtype_code)
     struct.pack_into("<h", rec, 86, array_basetype_code)
     struct.pack_into("<h", rec, 92, format_code)
     struct.pack_into("<h", rec, 94, 10)
     struct.pack_into("<i", rec, 96, 0)
     struct.pack_into("<d", rec, 108, scale)
-    struct.pack_into("<h", rec, 116, 5)  # 5 on every real channel (docs/spec.md section 3.1)
+    struct.pack_into(
+        "<h", rec, 116, 5
+    )  # 5 on every real channel (docs/spec.md section 3.1)
     struct.pack_into("<h", rec, 118, array_width)
     return bytes(rec)
 
@@ -64,7 +75,7 @@ def pack_channel_record(
 def pack_line_record(name: str, category_code: int = 100) -> bytes:
     """One 128-byte line-table record (docs/spec.md section 3.2)."""
     rec = bytearray(SYMBOL_RECORD_SIZE)
-    rec[32:32 + 64] = pad_name(name, 64)
+    rec[32 : 32 + 64] = pad_name(name, 64)
     struct.pack_into("<i", rec, 108, category_code)
     return bytes(rec)
 
@@ -73,7 +84,7 @@ def pack_user_record(name: str, category: int = 0x20000, plus_124: int = -1) -> 
     """One 128-byte user-table record, with the category and `+124` every
     real superuser record has (docs/spec.md section 3.3)."""
     rec = bytearray(SYMBOL_RECORD_SIZE)
-    rec[8:8 + 64] = pad_name(name, 64)
+    rec[8 : 8 + 64] = pad_name(name, 64)
     struct.pack_into("<i", rec, 84, category)
     struct.pack_into("<i", rec, 124, plus_124)
     return bytes(rec)
@@ -88,7 +99,9 @@ def empty_record() -> bytes:
     return bytes(SYMBOL_RECORD_SIZE)
 
 
-def _encode_values(values: Sequence[int | float | str], dtype_code: int, string_width: int | None) -> bytes:
+def _encode_values(
+    values: Sequence[int | float | str], dtype_code: int, string_width: int | None
+) -> bytes:
     if dtype_code < 0:
         assert string_width is not None
         out = bytearray()
@@ -197,7 +210,10 @@ def build_gdb_bytes(
 
     channel_table = b"".join(
         pack_channel_record(
-            c.name, c.dtype_code, format_code=c.format_code, array_width=c.array_width,
+            c.name,
+            c.dtype_code,
+            format_code=c.format_code,
+            array_width=c.array_width,
         )
         for c in channels
     )
@@ -220,14 +236,22 @@ def build_gdb_bytes(
             fid_start, fid_increment = line.fiducials.get(c.name, (0.0, 1.0))
             if compressed:
                 blobs += pack_size_compressed_blob(
-                    blob_index, line.data[c.name], c.dtype_code, page_size=page_size,
-                    fid_start=fid_start, fid_increment=fid_increment,
+                    blob_index,
+                    line.data[c.name],
+                    c.dtype_code,
+                    page_size=page_size,
+                    fid_start=fid_start,
+                    fid_increment=fid_increment,
                 )
                 continue
             blobs += pack_plain_blob(
-                blob_index, line.data[c.name], c.dtype_code,
-                string_width=c.string_width, page_size=page_size,
-                fid_start=fid_start, fid_increment=fid_increment,
+                blob_index,
+                line.data[c.name],
+                c.dtype_code,
+                string_width=c.string_width,
+                page_size=page_size,
+                fid_start=fid_start,
+                fid_increment=fid_increment,
             )
 
     total_size = blob_start + len(blobs)
@@ -240,10 +264,10 @@ def build_gdb_bytes(
     struct.pack_into("<i", buf, 108, blob_start // page_size)
     struct.pack_into("<i", buf, 120, comp_level or (2 if compressed else 0))
 
-    buf[channel_table_start:channel_table_start + len(channel_table)] = channel_table
-    buf[user_table_start:user_table_start + len(user_table)] = user_table
-    buf[line_table_start:line_table_start + len(line_table)] = line_table
-    buf[blob_start:blob_start + len(blobs)] = blobs
+    buf[channel_table_start : channel_table_start + len(channel_table)] = channel_table
+    buf[user_table_start : user_table_start + len(user_table)] = user_table
+    buf[line_table_start : line_table_start + len(line_table)] = line_table
+    buf[blob_start : blob_start + len(blobs)] = blobs
     return bytes(buf)
 
 
@@ -348,8 +372,11 @@ def build_real_layout_gdb_bytes(
     def blob_for(line_name, channel_name, values):
         c = spec[channel_name]
         return pack_plain_blob(
-            line_index[line_name] * chans_max + chan_index[channel_name], values, c.dtype_code,
-            string_width=c.string_width, page_size=page_size,
+            line_index[line_name] * chans_max + chan_index[channel_name],
+            values,
+            c.dtype_code,
+            string_width=c.string_width,
+            page_size=page_size,
         )
 
     chain = []  # (key, is_live, bytes)
@@ -358,8 +385,16 @@ def build_real_layout_gdb_bytes(
             if c.name not in l.data:
                 continue
             key = (l.name, c.name)
-            before = [v for (ln, cn, v, where) in stale_copies if (ln, cn) == key and where == "before"]
-            after = [v for (ln, cn, v, where) in stale_copies if (ln, cn) == key and where == "after"]
+            before = [
+                v
+                for (ln, cn, v, where) in stale_copies
+                if (ln, cn) == key and where == "before"
+            ]
+            after = [
+                v
+                for (ln, cn, v, where) in stale_copies
+                if (ln, cn) == key and where == "after"
+            ]
             chain += [(key, False, blob_for(*key, v)) for v in before]
             chain.append((key, True, blob_for(*key, l.data[c.name])))
             chain += [(key, False, blob_for(*key, v)) for v in after]
@@ -370,17 +405,33 @@ def build_real_layout_gdb_bytes(
     for _key, _live, raw in chain:
         offsets.append(position)
         position += len(raw)
-    live_at = {key: (offsets[i], len(raw) // page_size) for i, (key, live, raw) in enumerate(chain) if live}
+    live_at = {
+        key: (offsets[i], len(raw) // page_size)
+        for i, (key, live, raw) in enumerate(chain)
+        if live
+    }
 
     buf = bytearray(blob_start + position)
     buf[0:4] = b"!CBD"
     buf[4:16] = bytes.fromhex("000000000000021008010000")
     for offset, value in (
-        (24, chans_max), (28, blobs_max), (32, cache), (36, lines_max), (40, users_max),
-        (44, index_slots), (48, data_slots), (52, data_slots + blobs_max),
-        (56, data_slots + blobs_max + users_max), (60, data_slots + blobs_max + users_max),
-        (64, blobs_max + lines_max + chans_max + users_max), (72, blobs_max),
-        (76, blobs_max + lines_max), (80, blobs_max + lines_max + chans_max), (100, page_size), (104, index_size), (108, blob_start // page_size),
+        (24, chans_max),
+        (28, blobs_max),
+        (32, cache),
+        (36, lines_max),
+        (40, users_max),
+        (44, index_slots),
+        (48, data_slots),
+        (52, data_slots + blobs_max),
+        (56, data_slots + blobs_max + users_max),
+        (60, data_slots + blobs_max + users_max),
+        (64, blobs_max + lines_max + chans_max + users_max),
+        (72, blobs_max),
+        (76, blobs_max + lines_max),
+        (80, blobs_max + lines_max + chans_max),
+        (100, page_size),
+        (104, index_size),
+        (108, blob_start // page_size),
         (120, comp_level),
     ):
         struct.pack_into("<i", buf, offset, value)
@@ -408,38 +459,41 @@ def build_real_layout_gdb_bytes(
             struct.pack_into("<IH", buf, dir_start + 6 * slot, word, count)
 
     line_table = line_table_prefix + b"".join(pack_line_record(l.name) for l in lines)
-    buf[line_table_start:line_table_start + len(line_table)] = line_table
+    buf[line_table_start : line_table_start + len(line_table)] = line_table
     for slot, symbol in (blob_symbols or {}).items():
         name, category = (symbol, 0) if isinstance(symbol, str) else symbol
         rec = bytearray(SYMBOL_RECORD_SIZE)
         rec[0:64] = pad_name(name, 64)
         struct.pack_into("<i", rec, 76, category)
         start = blob_symbol_start + slot * SYMBOL_RECORD_SIZE
-        buf[start:start + SYMBOL_RECORD_SIZE] = rec
+        buf[start : start + SYMBOL_RECORD_SIZE] = rec
     channel_table = b"".join(
-        pack_channel_record(c.name, c.dtype_code, format_code=c.format_code, array_width=c.array_width)
+        pack_channel_record(
+            c.name, c.dtype_code, format_code=c.format_code, array_width=c.array_width
+        )
         for c in channels
     )
-    buf[channel_table_start:channel_table_start + len(channel_table)] = channel_table
+    buf[channel_table_start : channel_table_start + len(channel_table)] = channel_table
     if user_records is None:
         user_records = [pack_user_record("SUPER")] + [empty_record()] * (users_max - 1)
     user_table = b"".join(user_records)
-    buf[user_table_start:user_table_start + len(user_table)] = user_table
+    buf[user_table_start : user_table_start + len(user_table)] = user_table
     # Each line's true +96 (type) and +104..+123 fall in the next 128-byte
     # window; the last line's reach into the channel table's leading bytes,
     # as in real files. Written last so nothing overwrites them.
     for i in range(len(lines)):
         start = line_table_start + (phantom + i) * SYMBOL_RECORD_SIZE + 32
         struct.pack_into("<i", buf, start + 96, line_types.get(lines[i].name, 0))
-        buf[start + 104:start + 124] = line_blocks.get(lines[i].name, LINE_BLOCK)
+        buf[start + 104 : start + 124] = line_blocks.get(lines[i].name, LINE_BLOCK)
     for (_key, _live, raw), offset in zip(chain, offsets):
-        buf[blob_start + offset:blob_start + offset + len(raw)] = raw
+        buf[blob_start + offset : blob_start + offset + len(raw)] = raw
     for i in range(leading_junk_pages * page_size):
         buf[blob_start + i] = 0x70 + (i % 7)  # never the blob magic
     return bytes(buf)
 
 
 # -- standalone compressed-blob fragments (no symbol table needed) ---------
+
 
 def pack_size_chunk_wrapper(payload: bytes) -> bytes:
     """The 16-byte shared magic + DB_COMP_SIZE subtype, then a raw zlib
@@ -478,7 +532,9 @@ def pack_size_compressed_blob(
     return blob + b"\x00" * (n_pages * page_size - len(blob))
 
 
-def pack_speed_chunk_wrapper(payload: bytes, decompressed_length: int, marker: int) -> bytes:
+def pack_speed_chunk_wrapper(
+    payload: bytes, decompressed_length: int, marker: int
+) -> bytes:
     """
     The 16-byte shared magic + DB_COMP_SPEED subtype, then the 12-byte
     length sub-header, then `payload` (docs/spec.md section 7.3).
@@ -491,7 +547,9 @@ def pack_speed_chunk_wrapper(payload: bytes, decompressed_length: int, marker: i
     return header + length_header + payload
 
 
-def pack_speed_continuation_chunk(payload: bytes, decompressed_length: int, marker: int) -> bytes:
+def pack_speed_continuation_chunk(
+    payload: bytes, decompressed_length: int, marker: int
+) -> bytes:
     """
     A second-or-later chunk of a multi-chunk DB_COMP_SPEED blob
     (docs/spec.md section 7.3): just the bare 12-byte sub-header --
@@ -537,7 +595,9 @@ def encode_lzrw1_literal(data: bytes) -> bytes:
     return struct.pack("<H", control) + data
 
 
-def encode_lzrw1_literal_then_copy(literal: bytes, copy_offset: int, copy_length: int) -> bytes:
+def encode_lzrw1_literal_then_copy(
+    literal: bytes, copy_offset: int, copy_length: int
+) -> bytes:
     """
     Encode one LZRW1 group containing `literal`'s bytes (as individual
     literal items) followed by one copy-item referencing `copy_offset`
@@ -562,11 +622,15 @@ def encode_lzrw1_literal_then_copy(literal: bytes, copy_offset: int, copy_length
 GRD_HEADER_SIZE = 512
 
 
-def build_grd_uncompressed(values: Sequence[float], shape_e: int, shape_v: int,
-                            typecode: str = "d") -> bytes:
+def build_grd_uncompressed(
+    values: Sequence[float], shape_e: int, shape_v: int, typecode: str = "d"
+) -> bytes:
     import array
+
     es = {"b": 1, "B": 1, "h": 2, "H": 2, "i": 4, "I": 4, "f": 4, "d": 8}[typecode]
-    sign_flag = {"b": 1, "B": 0, "h": 1, "H": 0, "i": 1, "I": 0, "f": 2, "d": 2}[typecode]
+    sign_flag = {"b": 1, "B": 0, "h": 1, "H": 0, "i": 1, "I": 0, "f": 2, "d": 2}[
+        typecode
+    ]
     header = bytearray(GRD_HEADER_SIZE)
     struct.pack_into("<5i", header, 0, es, sign_flag, shape_e, shape_v, 1)
     struct.pack_into("<5d", header, 20, 1.0, 1.0, 0.0, 0.0, 0.0)
@@ -575,8 +639,13 @@ def build_grd_uncompressed(values: Sequence[float], shape_e: int, shape_v: int,
     return bytes(header) + body
 
 
-def build_grd_compressed(values: Sequence[float], shape_e: int, shape_v: int,
-                          typecode: str = "d", vectors_per_block: int = 1) -> bytes:
+def build_grd_compressed(
+    values: Sequence[float],
+    shape_e: int,
+    shape_v: int,
+    typecode: str = "d",
+    vectors_per_block: int = 1,
+) -> bytes:
     """
     A synthetic compressed .grd: real zlib-compressed blocks assembled
     per docs/spec.md section 4's confirmed layout (offset table + size
@@ -584,8 +653,11 @@ def build_grd_compressed(values: Sequence[float], shape_e: int, shape_v: int,
     block).
     """
     import array
+
     es = {"b": 1, "B": 1, "h": 2, "H": 2, "i": 4, "I": 4, "f": 4, "d": 8}[typecode]
-    sign_flag = {"b": 1, "B": 0, "h": 1, "H": 0, "i": 1, "I": 0, "f": 2, "d": 2}[typecode]
+    sign_flag = {"b": 1, "B": 0, "h": 1, "H": 0, "i": 1, "I": 0, "f": 2, "d": 2}[
+        typecode
+    ]
     header = bytearray(GRD_HEADER_SIZE)
     struct.pack_into("<5i", header, 0, es + 1024, sign_flag, shape_e, shape_v, 1)
     struct.pack_into("<5d", header, 20, 1.0, 1.0, 0.0, 0.0, 0.0)
@@ -593,7 +665,7 @@ def build_grd_compressed(values: Sequence[float], shape_e: int, shape_v: int,
 
     raw = array.array(typecode, values).tobytes()
     row_bytes = vectors_per_block * shape_e * es
-    blocks = [raw[i:i + row_bytes] for i in range(0, len(raw), row_bytes)]
+    blocks = [raw[i : i + row_bytes] for i in range(0, len(raw), row_bytes)]
     n_blocks = len(blocks)
 
     block_sub_header = bytes.fromhex("0f0efffe12345678") + struct.pack("<ii", 2, 0)

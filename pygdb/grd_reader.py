@@ -118,7 +118,9 @@ def _array_typecode(element_size: int, sign_flag: int) -> str:
             return "i"
         if sign_flag == 2:
             return "f"
-        raise NotImplementedError(f"unsupported sign_flag {sign_flag} for 4-byte element")
+        raise NotImplementedError(
+            f"unsupported sign_flag {sign_flag} for 4-byte element"
+        )
     if element_size == 8:
         return "d"
     raise AssertionError("unreachable")
@@ -147,7 +149,9 @@ def parse_header(header_bytes: bytes) -> GrdHeader:
         format's recognized values.
     """
     if len(header_bytes) < HEADER_SIZE:
-        raise ValueError(f".grd header must be {HEADER_SIZE} bytes, got {len(header_bytes)}")
+        raise ValueError(
+            f".grd header must be {HEADER_SIZE} bytes, got {len(header_bytes)}"
+        )
 
     es, sf, ne, nv, kx = struct.unpack_from("<5i", header_bytes, 0)
     de, dv, x0, y0, rot = struct.unpack_from("<5d", header_bytes, 20)
@@ -264,10 +268,14 @@ def _decompress_body(body: bytes, expected_total_size: int = 0):
     # Each block's compressed-payload location within `body`: the
     # 16-byte per-block sub-header skipped, `size` (which includes that
     # sub-header) converted to just the payload's own length.
-    payloads = [(off - HEADER_SIZE + 16, size - 16) for off, size in zip(offsets, sizes)]
+    payloads = [
+        (off - HEADER_SIZE + 16, size - 16) for off, size in zip(offsets, sizes)
+    ]
 
     if _native_ext is not None:
-        n_decoded, out = _native_ext.decompress_grd_blocks(body, payloads, expected_total_size)
+        n_decoded, out = _native_ext.decompress_grd_blocks(
+            body, payloads, expected_total_size
+        )
         if n_decoded < n_blocks:
             _warn(
                 f"block {n_decoded} of {n_blocks} could not be decoded (truncated "
@@ -405,8 +413,12 @@ if __name__ == "__main__":
 
     header, values = read_grd(sys.argv[1])
     print(f"shape: {header.shape_e} x {header.shape_v}  (ordering={header.ordering})")
-    print(f"compressed: {header.is_compressed}  element_size: {header.element_size} bytes")
-    print(f"origin: ({header.x_origin}, {header.y_origin})  spacing: ({header.spacing_e}, {header.spacing_v})")
+    print(
+        f"compressed: {header.is_compressed}  element_size: {header.element_size} bytes"
+    )
+    print(
+        f"origin: ({header.x_origin}, {header.y_origin})  spacing: ({header.spacing_e}, {header.spacing_v})"
+    )
     print(f"z scale: base={header.base_value} mult={header.data_factor}")
     print(f"dummy value: {dummy_value(header)}")
     print(f"decoded {len(values)} elements; first 5: {values[:5]}")

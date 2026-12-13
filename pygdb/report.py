@@ -34,7 +34,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="python -m pygdb.report",
         description="Describe the format features in a .gdb file that pygdb has never "
-                    "seen, for posting in an issue. Nothing about the file's data is included.",
+        "seen, for posting in an issue. Nothing about the file's data is included.",
     )
     parser.add_argument("paths", nargs="+", metavar="FILE", help="a .gdb file")
     args = parser.parse_args(argv)
