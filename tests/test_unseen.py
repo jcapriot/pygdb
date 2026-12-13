@@ -12,18 +12,22 @@ import struct
 import warnings
 
 import pytest
-
-from pygdb import GDB, GDBUnseenFeatureWarning, read_channels, unseen, unseen_feature_report
-from pygdb.gdb_reader import BLOB_MAGIC
-from pygdb.report import main as report_main
-
 from helpers import (
     ChannelSpec,
     LineSpec,
     build_real_layout_gdb_bytes,
-    empty_record,
     pack_user_record,
 )
+
+from pygdb import (
+    GDB,
+    GDBUnseenFeatureWarning,
+    read_channels,
+    unseen,
+    unseen_feature_report,
+)
+from pygdb.gdb_reader import BLOB_MAGIC
+from pygdb.report import main as report_main
 
 CHANNELS = [ChannelSpec("mag", dtype_code=5), ChannelSpec("Easting", dtype_code=5)]
 LINES = [LineSpec("L10", data={"mag": [1.0, 2.0], "Easting": [3.0, 4.0]})]

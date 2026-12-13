@@ -15,8 +15,8 @@ from __future__ import annotations
 import math
 import struct
 import zlib
+from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import List, Optional, Sequence, Union
 
 SYMBOL_RECORD_SIZE = 128
 BLOB_MAGIC = b"\xcc\xcc\x00\xff"
@@ -88,7 +88,7 @@ def empty_record() -> bytes:
     return bytes(SYMBOL_RECORD_SIZE)
 
 
-def _encode_values(values: Sequence[Union[int, float, str]], dtype_code: int, string_width: Optional[int]) -> bytes:
+def _encode_values(values: Sequence[int | float | str], dtype_code: int, string_width: int | None) -> bytes:
     if dtype_code < 0:
         assert string_width is not None
         out = bytearray()
@@ -101,9 +101,9 @@ def _encode_values(values: Sequence[Union[int, float, str]], dtype_code: int, st
 
 def pack_plain_blob(
     blob_index: int,
-    values: Sequence[Union[int, float, str]],
+    values: Sequence[int | float | str],
     dtype_code: int,
-    string_width: Optional[int] = None,
+    string_width: int | None = None,
     page_size: int = 64,
     timestamp: int = 0,
     fid_start: float = 0.0,
@@ -138,7 +138,7 @@ def pack_plain_blob(
 class ChannelSpec:
     name: str
     dtype_code: int
-    string_width: Optional[int] = None
+    string_width: int | None = None
     array_width: int = 1
     format_code: int = 0
 
@@ -157,8 +157,8 @@ class LineSpec:
 
 
 def build_gdb_bytes(
-    channels: List[ChannelSpec],
-    lines: List[LineSpec],
+    channels: list[ChannelSpec],
+    lines: list[LineSpec],
     page_size: int = 64,
     users_max: int = 2,
     comp_level: int = 0,
@@ -248,8 +248,8 @@ def build_gdb_bytes(
 
 
 def build_real_layout_gdb_bytes(
-    channels: List[ChannelSpec],
-    lines: List[LineSpec],
+    channels: list[ChannelSpec],
+    lines: list[LineSpec],
     page_size: int = 64,
     users_max: int = 2,
     comp_level: int = 0,
@@ -258,14 +258,14 @@ def build_real_layout_gdb_bytes(
     directory: bool = True,
     stale_copies: Sequence[tuple] = (),
     unlisted: Sequence[tuple] = (),
-    corrupt_entries: Optional[dict] = None,
-    blob_symbols: Optional[dict] = None,
+    corrupt_entries: dict | None = None,
+    blob_symbols: dict | None = None,
     blobs_max: int = 4,
     admin_blobs: Sequence[bytes] = (),
     leading_junk_pages: int = 0,
-    user_records: Optional[Sequence[bytes]] = None,
-    line_types: Optional[dict] = None,
-    line_blocks: Optional[dict] = None,
+    user_records: Sequence[bytes] | None = None,
+    line_types: dict | None = None,
+    line_blocks: dict | None = None,
 ) -> bytes:
     """
     Like `build_gdb_bytes`, but laid out the way real files are
@@ -450,7 +450,7 @@ def pack_size_chunk_wrapper(payload: bytes) -> bytes:
 
 def pack_size_compressed_blob(
     blob_index: int,
-    values: Sequence[Union[int, float]],
+    values: Sequence[int | float],
     dtype_code: int,
     page_size: int = 64,
     fid_start: float = 0.0,
@@ -504,8 +504,8 @@ def pack_speed_continuation_chunk(payload: bytes, decompressed_length: int, mark
 
 def pack_compressed_blob_header(
     total_decompressed_length: int,
-    fid_start: Optional[float] = None,
-    fid_increment: Optional[float] = None,
+    fid_start: float | None = None,
+    fid_increment: float | None = None,
 ) -> bytes:
     """
     The 56-byte header preceding a compressed blob's chunk chain

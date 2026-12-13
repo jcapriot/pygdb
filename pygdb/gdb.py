@@ -14,19 +14,26 @@ and coordinate reference system(s).
 from __future__ import annotations
 
 import warnings
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, Iterator, List, Optional, Sequence, Tuple, Union
+from typing import Union
 
 import numpy as np
 
+from . import unseen
 from .gdb_reader import (
+    _BLOB_CLASS_COMPRESSED,
+    DIRECTORY_ABSENT,
+    DIRECTORY_INVALID,
+    DIRECTORY_LIVE,
+    GS_TYPE_DUMMY_VALUE,
+    GS_TYPE_NUMPY_DTYPE,
     BlobHeader,
     ChannelRecord,
     GDBParseWarning,
-    GS_TYPE_DUMMY_VALUE,
-    GS_TYPE_NUMPY_DTYPE,
     LineRecord,
+    _read_lines,
     blob_region_start,
     check_magic,
     header_fields,
@@ -34,11 +41,6 @@ from .gdb_reader import (
     read_blob_directory,
     read_blob_values,
     read_channels,
-    _read_lines,
-    _BLOB_CLASS_COMPRESSED,
-    DIRECTORY_ABSENT,
-    DIRECTORY_INVALID,
-    DIRECTORY_LIVE,
 )
 from .registry import (
     ChannelMaker,
@@ -51,7 +53,6 @@ from .registry import (
     find_display_lists,
     find_projection_parameters,
 )
-from . import unseen
 
 # docs/spec.md section 7
 _DB_COMP_NAMES = {
@@ -73,8 +74,8 @@ _DB_COMP_CODECS = {
 # a caller pick a specific one explicitly instead of relying on context-
 # based disambiguation (or hitting the ValueError it raises when even
 # that's ambiguous). Accepted anywhere a plain name is.
-LineRef = Union[str, Tuple[str, int], "LineRecord"]
-ChannelRef = Union[str, Tuple[str, int], "ChannelRecord"]
+LineRef = Union[str, tuple[str, int], "LineRecord"]
+ChannelRef = Union[str, tuple[str, int], "ChannelRecord"]
 
 
 def _is_data_blob(blob: BlobHeader) -> bool:
@@ -119,7 +120,7 @@ class CompressionInfo:
     and handles both cases automatically per-blob.
     """
 
-    code: Optional[int]
+    code: int | None
     name: str
     codec: str
 
@@ -206,18 +207,18 @@ class GDB:
         self._fields = header_fields(header)
         unseen.check_header(path, header)
         unseen.check_admin_objects(path)
-        self._channels: Optional[List[ChannelRecord]] = None
-        self._lines: Optional[List[LineRecord]] = None
+        self._channels: list[ChannelRecord] | None = None
+        self._lines: list[LineRecord] | None = None
         self._lines_exact = False
-        self._channels_by_name: Optional[Dict[str, List[ChannelRecord]]] = None
-        self._lines_by_name: Optional[Dict[str, List[LineRecord]]] = None
-        self._blob_index: Optional[Dict[Tuple[int, int], BlobHeader]] = None
-        self._coordinate_systems: Optional[List[str]] = None
-        self._coordinate_channels: Optional[Dict[str, Optional[str]]] = None
-        self._channel_settings: Optional[Dict[str, Dict[str, str]]] = None
-        self._projection_parameters: Optional[Dict[str, ProjectionParameters]] = None
-        self._channel_makers: Optional[Dict[str, ChannelMaker]] = None
-        self._display_lists: Optional[List[List[DisplayListEntry]]] = None
+        self._channels_by_name: dict[str, list[ChannelRecord]] | None = None
+        self._lines_by_name: dict[str, list[LineRecord]] | None = None
+        self._blob_index: dict[tuple[int, int], BlobHeader] | None = None
+        self._coordinate_systems: list[str] | None = None
+        self._coordinate_channels: dict[str, str | None] | None = None
+        self._channel_settings: dict[str, dict[str, str]] | None = None
+        self._projection_parameters: dict[str, ProjectionParameters] | None = None
+        self._channel_makers: dict[str, ChannelMaker] | None = None
+        self._display_lists: list[list[DisplayListEntry]] | None = None
 
     def __repr__(self) -> str:
         return f"GDB({self.path!r})"
@@ -226,7 +227,7 @@ class GDB:
         """Close the underlying file handle. Safe to call more than once."""
         self._file.close()
 
-    def __enter__(self) -> "GDB":
+    def __enter__(self) -> GDB:
         return self
 
     def __exit__(self, *exc_info) -> None:
@@ -240,17 +241,17 @@ class GDB:
     # -- header-level info -------------------------------------------------
 
     @property
-    def chans_max(self) -> Optional[int]:
+    def chans_max(self) -> int | None:
         """int or None: The file's channel-table capacity (header offset 24)."""
         return self._fields["chans_max"]
 
     @property
-    def page_size(self) -> Optional[int]:
+    def page_size(self) -> int | None:
         """int or None: The file's page size in bytes (header offset 100)."""
         return self._fields["page_size"]
 
     @property
-    def comp_level(self) -> Optional[int]:
+    def comp_level(self) -> int | None:
         """int or None: The file's declared compression level (header offset 120)."""
         return self._fields["comp_level"]
 
@@ -265,7 +266,7 @@ class GDB:
         )
 
     @property
-    def coordinate_systems(self) -> List[str]:
+    def coordinate_systems(self) -> list[str]:
         """
         list of str: Best-effort coordinate-system/map-projection names
         found in this file's REG/IPJ administrative-blob content
@@ -282,7 +283,7 @@ class GDB:
         return self._coordinate_systems
 
     @property
-    def coordinate_channels(self) -> Dict[str, Optional[str]]:
+    def coordinate_channels(self) -> dict[str, str | None]:
         """
         dict of {str : str or None}: Which real channel plays the
         X/Y/Z coordinate role, per this file's own internal registry
@@ -308,7 +309,7 @@ class GDB:
         return self._coordinate_channels
 
     @property
-    def channel_settings(self) -> Dict[str, Dict[str, str]]:
+    def channel_settings(self) -> dict[str, dict[str, str]]:
         """
         dict of {str : dict of {str : str}}: Real per-channel settings
         recorded in this file's own internal registry
@@ -324,7 +325,7 @@ class GDB:
         return self._channel_settings
 
     @property
-    def channel_makers(self) -> Dict[str, ChannelMaker]:
+    def channel_makers(self) -> dict[str, ChannelMaker]:
         """
         dict of {str : ChannelMaker}: How each channel was made, from the
         `MAKER` records in this file's registry (docs/spec.md section 9) --
@@ -338,7 +339,7 @@ class GDB:
         return self._channel_makers
 
     @property
-    def display_lists(self) -> List[List[DisplayListEntry]]:
+    def display_lists(self) -> list[list[DisplayListEntry]]:
         """
         list of list of DisplayListEntry: The file's `Display List` objects
         (docs/spec.md section 9) -- **[LIKELY]** the channels shown in the
@@ -350,7 +351,7 @@ class GDB:
         return self._display_lists
 
     @property
-    def projection_parameters(self) -> Dict[str, ProjectionParameters]:
+    def projection_parameters(self) -> dict[str, ProjectionParameters]:
         """
         dict of {str : ProjectionParameters}: Real geodetic parameters for
         each coordinate system named in `coordinate_systems`, decoded from
@@ -372,7 +373,7 @@ class GDB:
     # -- channels / lines ----------------------------------------------------
 
     @property
-    def channels(self) -> List[ChannelRecord]:
+    def channels(self) -> list[ChannelRecord]:
         """list of ChannelRecord: This file's channel table, read once and cached."""
         if self._channels is None:
             self._channels = read_channels(self.path)
@@ -382,12 +383,12 @@ class GDB:
         return self._channels
 
     @property
-    def channel_names(self) -> List[str]:
+    def channel_names(self) -> list[str]:
         """list of str: `[c.name for c in self.channels]`."""
         return [c.name for c in self.channels]
 
     @property
-    def lines(self) -> List[LineRecord]:
+    def lines(self) -> list[LineRecord]:
         """list of LineRecord: This file's line table, read once and cached."""
         if self._lines is None:
             self._lines, self._lines_exact = _read_lines(self.path)
@@ -397,11 +398,11 @@ class GDB:
         return self._lines
 
     @property
-    def line_names(self) -> List[str]:
+    def line_names(self) -> list[str]:
         """list of str: `[l.name for l in self.lines]`."""
         return [l.name for l in self.lines]
 
-    def _nth_by_name(self, by_name: Dict[str, list], name: str, occurrence: int, kind: str):
+    def _nth_by_name(self, by_name: dict[str, list], name: str, occurrence: int, kind: str):
         """
         Shared lookup for the `(name, occurrence)` form.
 
@@ -545,7 +546,7 @@ class GDB:
 
     # -- data access ---------------------------------------------------------
 
-    def _ensure_blob_index(self) -> Dict[Tuple[int, int], BlobHeader]:
+    def _ensure_blob_index(self) -> dict[tuple[int, int], BlobHeader]:
         """
         Build and cache the full blob index.
 
@@ -569,8 +570,8 @@ class GDB:
         """
         if self._blob_index is None:
             chans_max = self.chans_max
-            copies: Dict[Tuple[int, int], List[BlobHeader]] = {}
-            by_offset: Dict[int, BlobHeader] = {}
+            copies: dict[tuple[int, int], list[BlobHeader]] = {}
+            by_offset: dict[int, BlobHeader] = {}
             for blob in iter_blobs(self.path):
                 copies.setdefault(blob.line_channel(chans_max), []).append(blob)
                 by_offset[blob.offset] = blob
@@ -584,8 +585,8 @@ class GDB:
 
     def _select_live_blobs(
         self,
-        copies: Dict[Tuple[int, int], List[BlobHeader]],
-        by_offset: Dict[int, BlobHeader],
+        copies: dict[tuple[int, int], list[BlobHeader]],
+        by_offset: dict[int, BlobHeader],
     ) -> None:
         """
         Choose each real (line, channel)'s live blob using the blob directory.
@@ -635,8 +636,8 @@ class GDB:
             first_offset = blob_region_start(f.read(128))
         if first_offset is None:
             first_offset = min(by_offset)
-        skipped: List[Tuple[int, int]] = []
-        invalid: List[Tuple[int, int]] = []
+        skipped: list[tuple[int, int]] = []
+        invalid: list[tuple[int, int]] = []
         for key in copies:
             line_slot, channel_slot = key
             if line_slot not in real_lines:
@@ -654,7 +655,7 @@ class GDB:
             for key in skipped:
                 del index[key]
             channel_names = {c.index: c.name for c in self.channels}
-            by_channel: Dict[int, int] = {}
+            by_channel: dict[int, int] = {}
             for _, channel_slot in skipped:
                 by_channel[channel_slot] = by_channel.get(channel_slot, 0) + 1
             listing = ", ".join(
@@ -673,7 +674,7 @@ class GDB:
                 f"-- using the last copy in chain order for them"
             )
 
-    def _describe_pairs(self, keys: Sequence[Tuple[int, int]], limit: int = 3) -> str:
+    def _describe_pairs(self, keys: Sequence[tuple[int, int]], limit: int = 3) -> str:
         line_names = {line.index: line.name for line in self.lines}
         channel_names = {c.index: c.name for c in self.channels}
         named = [
@@ -744,7 +745,7 @@ class GDB:
             for l in lines:
                 l.index += best_offset
 
-    def _channels_with_data_on_line(self, line_rec: LineRecord) -> List[Tuple[ChannelRecord, BlobHeader]]:
+    def _channels_with_data_on_line(self, line_rec: LineRecord) -> list[tuple[ChannelRecord, BlobHeader]]:
         """
         Find every channel with real data on `line_rec`.
 
@@ -779,7 +780,7 @@ class GDB:
 
     def _resolve_channel_on_line(
         self, line_rec: LineRecord, name: str
-    ) -> Tuple[ChannelRecord, Optional[BlobHeader]]:
+    ) -> tuple[ChannelRecord, BlobHeader | None]:
         """
         Resolve a channel name to `(ChannelRecord, BlobHeader-or-None)` for one line.
 
@@ -845,7 +846,7 @@ class GDB:
         # first match's ChannelRecord just to name it in the warning.
         return matches[0], None
 
-    def channels_on_line(self, line: LineRef) -> List[str]:
+    def channels_on_line(self, line: LineRef) -> list[str]:
         """
         Names of channels that actually have data on `line`.
 
@@ -923,7 +924,7 @@ class GDB:
             file=self._file,
         )
 
-    def fiducial(self, line: LineRef, channel: ChannelRef) -> Optional[Tuple[float, float]]:
+    def fiducial(self, line: LineRef, channel: ChannelRef) -> tuple[float, float] | None:
         """
         The fiducial start and increment the file records for `channel` on `line`.
 
@@ -1000,7 +1001,7 @@ class GDB:
             )
         return line_rec, chan_rec, blob
 
-    def iter_line(self, line: LineRef) -> Iterator[Tuple[ChannelRecord, np.ndarray]]:
+    def iter_line(self, line: LineRef) -> Iterator[tuple[ChannelRecord, np.ndarray]]:
         """
         Iterate every channel's data on one line.
 
@@ -1047,7 +1048,7 @@ class GDB:
             )
             yield c, values
 
-    def _disambiguate_names(self, line_rec: LineRecord, decoded: List[Tuple[ChannelRecord, np.ndarray]]):
+    def _disambiguate_names(self, line_rec: LineRecord, decoded: list[tuple[ChannelRecord, np.ndarray]]):
         """
         Resolve a stable, file-wide `var_name` for every decoded channel.
 
@@ -1133,7 +1134,7 @@ class GDB:
                 var_name = c.name
             yield var_name, c, values
 
-    def to_xarray(self, line: Optional[LineRef] = None) -> "xr.Dataset":
+    def to_xarray(self, line: LineRef | None = None) -> xr.Dataset:
         """
         Build an `xarray.Dataset`.
 
@@ -1190,7 +1191,7 @@ class GDB:
             return self._to_xarray_one_line(self._resolve_line(line), xr)
         return self._to_xarray_whole_file(xr)
 
-    def _to_xarray_one_line(self, line_rec: LineRecord, xr) -> "xr.Dataset":
+    def _to_xarray_one_line(self, line_rec: LineRecord, xr) -> xr.Dataset:
         """
         `to_xarray(line)`'s single-line implementation.
 
@@ -1282,7 +1283,7 @@ class GDB:
             },
         )
 
-    def _to_xarray_whole_file(self, xr) -> "xr.Dataset":
+    def _to_xarray_whole_file(self, xr) -> xr.Dataset:
         """
         `to_xarray()`'s whole-file implementation.
 
@@ -1371,9 +1372,9 @@ class GDB:
         max_station = max(row_count for _lr, _d, row_count in line_entries)
         n_lines = len(line_entries)
 
-        channel_var_names: Dict[ChannelRecord, str] = {}
-        channel_order: List[ChannelRecord] = []
-        channel_line_values: Dict[ChannelRecord, List[Tuple[int, np.ndarray]]] = {}
+        channel_var_names: dict[ChannelRecord, str] = {}
+        channel_order: list[ChannelRecord] = []
+        channel_line_values: dict[ChannelRecord, list[tuple[int, np.ndarray]]] = {}
 
         for line_index, (line_rec, decoded, row_count) in enumerate(line_entries):
             for var_name, c, values in self._disambiguate_names(line_rec, decoded):
@@ -1455,9 +1456,9 @@ class GDB:
         self,
         path: str,
         *,
-        x_channel: Optional[str] = None,
-        y_channel: Optional[str] = None,
-        z_channel: Optional[str] = None,
+        x_channel: str | None = None,
+        y_channel: str | None = None,
+        z_channel: str | None = None,
     ) -> None:
         """
         Export every line's data to a new `.geoh5` file at `path`.
@@ -1788,7 +1789,7 @@ class GDB:
         )
         return pd.Series(values).reindex(range(row_count)).to_numpy()
 
-    def to_dataframe(self, line: Optional[LineRef] = None) -> "pd.DataFrame":
+    def to_dataframe(self, line: LineRef | None = None) -> pd.DataFrame:
         """
         Build a `pandas.DataFrame` -- one row per station.
 
@@ -1893,7 +1894,7 @@ class GDB:
             ]
             row_count = max((len(values) for _c, values in decoded), default=0)
 
-            columns: Dict[str, object] = {}
+            columns: dict[str, object] = {}
             if whole_file:
                 columns["line"] = [line_rec.name] * row_count
                 columns["line_category"] = [line_rec.category_name] * row_count

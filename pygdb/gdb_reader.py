@@ -49,8 +49,7 @@ import struct
 import warnings
 import zlib
 from dataclasses import dataclass
-
-from typing import BinaryIO, Dict, List, Optional, Tuple
+from typing import BinaryIO
 
 import numpy as np
 
@@ -289,7 +288,7 @@ class ChannelRecord:
         return self.dtype_code < 0
 
     @property
-    def string_width(self) -> Optional[int]:
+    def string_width(self) -> int | None:
         """int or None: Fixed on-disk width in bytes, for a string channel."""
         return -self.dtype_code if self.is_string else None
 
@@ -602,7 +601,7 @@ def find_channel_table(data: bytes, search_window=(0, None)) -> int:
         start = super_idx + 1
 
 
-def read_channels(path: str) -> List[ChannelRecord]:
+def read_channels(path: str) -> list[ChannelRecord]:
     """
     Decode the channel symbol table.
 
@@ -753,7 +752,7 @@ class LineRecord:
     index: int
     offset: int
     name: str
-    category_code: Optional[int]
+    category_code: int | None
     raw: bytes
     name_is_clean: bool = True
 
@@ -778,7 +777,7 @@ def _parse_line_record(data: bytes, rec_start: int, index: int) -> LineRecord:
     )
 
 
-def find_line_table(data: bytes, search_window: Tuple[int, Optional[int]] = (128, None)) -> int:
+def find_line_table(data: bytes, search_window: tuple[int, int | None] = (128, None)) -> int:
     """
     Locate the start of the line symbol table.
 
@@ -875,7 +874,7 @@ _LINE_TABLE_GAP = 24  # [CONFIRMED] bytes between the end of the line table and 
                       # channel table -- docs/spec.md section 2.1
 
 
-def exact_line_table_start(data: bytes, lines_max: Optional[int]) -> Optional[int]:
+def exact_line_table_start(data: bytes, lines_max: int | None) -> int | None:
     """
     Compute the line table's start from the header and the channel table.
 
@@ -925,7 +924,7 @@ def exact_line_table_start(data: bytes, lines_max: Optional[int]) -> Optional[in
     return None
 
 
-def read_lines(path: str) -> List[LineRecord]:
+def read_lines(path: str) -> list[LineRecord]:
     """
     Decode the line symbol table.
 
@@ -976,7 +975,7 @@ def read_lines(path: str) -> List[LineRecord]:
     return _read_lines(path)[0]
 
 
-def _read_lines(path: str) -> Tuple[List[LineRecord], bool]:
+def _read_lines(path: str) -> tuple[list[LineRecord], bool]:
     """
     Decode the line symbol table, also reporting how it was located.
 
@@ -1150,8 +1149,8 @@ class BlobHeader:
     reserved_200: int
     row_count: int
     gs_type_code: int
-    fid_start: Optional[float] = None
-    fid_increment: Optional[float] = None
+    fid_start: float | None = None
+    fid_increment: float | None = None
 
     def line_channel(self, chans_max: int):
         """
@@ -1184,7 +1183,7 @@ class BlobHeader:
         return self.offset + BLOB_HEADER_SIZE
 
 
-def _parse_blob_header(raw: bytes, offset: int) -> Optional[BlobHeader]:
+def _parse_blob_header(raw: bytes, offset: int) -> BlobHeader | None:
     if len(raw) < BLOB_HEADER_SIZE or raw[:4] != BLOB_MAGIC:
         return None
     n_pages = struct.unpack_from("<i", raw, 4)[0]
@@ -1204,7 +1203,7 @@ def _parse_blob_header(raw: bytes, offset: int) -> Optional[BlobHeader]:
     )
 
 
-def _parse_fiducial(raw: bytes, blob_class: int) -> Tuple[Optional[float], Optional[float]]:
+def _parse_fiducial(raw: bytes, blob_class: int) -> tuple[float | None, float | None]:
     """
     A data blob's fiducial `(start, increment)` from its header, or `(None, None)`.
 
@@ -1229,7 +1228,7 @@ def _parse_fiducial(raw: bytes, blob_class: int) -> Tuple[Optional[float], Optio
     return float(start), float(increment)
 
 
-def blob_region_start(data: bytes) -> Optional[int]:
+def blob_region_start(data: bytes) -> int | None:
     """
     Find the absolute byte offset of the first real blob header.
 
@@ -1269,7 +1268,7 @@ def blob_region_start(data: bytes) -> Optional[int]:
     return start_page * page_size
 
 
-def _next_blob_page(f: BinaryIO, start: int, page_size: int, size: int) -> Optional[int]:
+def _next_blob_page(f: BinaryIO, start: int, page_size: int, size: int) -> int | None:
     """Offset of the first page boundary at or after `start` whose first
     bytes are the blob magic, or `None` if there is none before `size`
     minus one header. Reads in large chunks rather than seeking per page."""
@@ -1287,7 +1286,7 @@ def _next_blob_page(f: BinaryIO, start: int, page_size: int, size: int) -> Optio
     return None
 
 
-def iter_blobs(path: str, max_blobs: Optional[int] = None):
+def iter_blobs(path: str, max_blobs: int | None = None):
     """
     Walk the self-describing blob chain.
 
@@ -1470,7 +1469,7 @@ def iter_blobs(path: str, max_blobs: Optional[int] = None):
             )
 
 
-def find_blob(path: str, line_slot: int, channel_slot: int, chans_max: Optional[int] = None) -> Optional[BlobHeader]:
+def find_blob(path: str, line_slot: int, channel_slot: int, chans_max: int | None = None) -> BlobHeader | None:
     """
     Locate the blob for a specific (line, channel) pair.
 
@@ -1618,7 +1617,7 @@ class BlobDirectory:
         return DIRECTORY_LIVE, blob
 
 
-def read_blob_directory(path: str) -> Optional[BlobDirectory]:
+def read_blob_directory(path: str) -> BlobDirectory | None:
     """
     Read the persisted blob directory.
 
@@ -1679,7 +1678,7 @@ _BLOB_SYMBOL_CATEGORY_OFFSET = 76
 _DB_CATEGORY_BLOB_NORMAL = 0  # vendor constant; the live-symbol category
 
 
-def read_blob_symbols(path: str) -> Optional[Dict[int, str]]:
+def read_blob_symbols(path: str) -> dict[int, str] | None:
     """
     Read the names of the file's live administrative objects.
 
@@ -1744,7 +1743,7 @@ def read_blob_symbols(path: str) -> Optional[Dict[int, str]]:
     return symbols
 
 
-def _element_width(channel: ChannelRecord) -> Optional[int]:
+def _element_width(channel: ChannelRecord) -> int | None:
     """
     Byte width of one element of `channel`'s data.
 
@@ -1770,7 +1769,7 @@ def _element_width(channel: ChannelRecord) -> Optional[int]:
     return struct.calcsize(fmt) if fmt is not None else None
 
 
-def _decode_numeric_or_string(raw: bytes, channel: ChannelRecord, row_count: Optional[int] = None):
+def _decode_numeric_or_string(raw: bytes, channel: ChannelRecord, row_count: int | None = None):
     """
     Interpret a raw byte buffer as `channel`'s known type.
 
@@ -1979,7 +1978,7 @@ def _decode_numeric_or_string(raw: bytes, channel: ChannelRecord, row_count: Opt
 
 
 @contextlib.contextmanager
-def _file_handle(path: str, file: Optional[BinaryIO]):
+def _file_handle(path: str, file: BinaryIO | None):
     """
     Context manager yielding an open file handle for `path`.
 
@@ -2047,8 +2046,8 @@ def _read_writable(f: BinaryIO, n: int) -> bytearray:
 
 
 def read_blob_values(path: str, blob: BlobHeader, channel: ChannelRecord,
-                      comp_level: int = 0, page_size: Optional[int] = None,
-                      file: Optional[BinaryIO] = None):
+                      comp_level: int = 0, page_size: int | None = None,
+                      file: BinaryIO | None = None):
     """
     Decode a found blob's real row data.
 

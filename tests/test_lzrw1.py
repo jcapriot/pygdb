@@ -13,25 +13,24 @@ from __future__ import annotations
 import struct
 
 import pytest
-
-import pygdb.lzrw1 as lzrw1_module
-from pygdb.lzrw1 import (
-    CHUNK_MAGIC,
-    LZRW1DecodeError,
-    MARKER_COMPRESSED,
-    MARKER_STORED_RAW,
-    decode_speed_blob,
-    decode_speed_chunk,
-    find_speed_chunks,
-    lzrw1_decompress,
-    parse_chunk_header,
-)
-
 from helpers import (
     encode_lzrw1_literal,
     encode_lzrw1_literal_then_copy,
     pack_speed_chunk_wrapper,
     pack_speed_continuation_chunk,
+)
+
+import pygdb.lzrw1 as lzrw1_module
+from pygdb.lzrw1 import (
+    CHUNK_MAGIC,
+    MARKER_COMPRESSED,
+    MARKER_STORED_RAW,
+    LZRW1DecodeError,
+    decode_speed_blob,
+    decode_speed_chunk,
+    find_speed_chunks,
+    lzrw1_decompress,
+    parse_chunk_header,
 )
 
 

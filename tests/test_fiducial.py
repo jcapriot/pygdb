@@ -12,15 +12,13 @@ import math
 import struct
 import warnings
 
+import helpers
 import numpy.testing as npt
 import pytest
+from helpers import ChannelSpec, LineSpec, build_gdb_bytes
 
 from pygdb import GDB
 from pygdb.gdb_reader import BLOB_HEADER_SIZE, GDBParseWarning, _parse_blob_header
-
-import helpers
-from helpers import ChannelSpec, LineSpec, build_gdb_bytes
-
 
 # -- The header parse ---------------------------------------------------------
 

@@ -7,10 +7,9 @@ round-trip test against the real local test pair, if present.
 from __future__ import annotations
 
 import pytest
+from helpers import build_grd_compressed, build_grd_uncompressed
 
 from pygdb.grd_reader import GRDParseWarning, dummy_value, parse_header, read_grd
-
-from helpers import build_grd_compressed, build_grd_uncompressed
 
 
 def test_uncompressed_grid_roundtrip(tmp_path):

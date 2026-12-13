@@ -8,23 +8,8 @@ from __future__ import annotations
 import math
 import struct
 import warnings
-from typing import Optional
 
 import pytest
-
-from pygdb.gdb_reader import GDBParseWarning, read_blob_symbols, read_channels
-from pygdb.registry import (
-    ChannelMaker,
-    DisplayListEntry,
-    ProjectionParameters,
-    find_channel_makers,
-    find_display_lists,
-    find_channel_roles,
-    find_channel_settings,
-    find_coordinate_systems,
-    find_projection_parameters,
-)
-
 from helpers import (
     BLOB_MAGIC,
     ChannelSpec,
@@ -32,6 +17,19 @@ from helpers import (
     build_gdb_bytes,
     build_real_layout_gdb_bytes,
     pack_plain_blob,
+)
+
+from pygdb.gdb_reader import GDBParseWarning, read_blob_symbols, read_channels
+from pygdb.registry import (
+    ChannelMaker,
+    DisplayListEntry,
+    ProjectionParameters,
+    find_channel_makers,
+    find_channel_roles,
+    find_channel_settings,
+    find_coordinate_systems,
+    find_display_lists,
+    find_projection_parameters,
 )
 
 
@@ -228,7 +226,7 @@ def test_find_channel_roles_bad_magic_returns_all_none(tmp_path):
 
 
 def _reg_flat_kv_blob(
-    blob_index: int, keyvalues: dict, page_size: int, n_entries: Optional[int] = None,
+    blob_index: int, keyvalues: dict, page_size: int, n_entries: int | None = None,
 ) -> bytes:
     """
     One administrative blob shaped like a real REG object's flat
@@ -365,7 +363,7 @@ def test_find_channel_settings_reads_only_the_declared_entries(tmp_path):
     """Real (8 corpus objects, docs/provenance/notes.md section 6.8c):
     key slots past the entry count at +124 are leftovers of an earlier
     version of the object, not settings."""
-    make = lambda blob_index, page_size: _reg_flat_kv_blob(  # noqa: E731
+    make = lambda blob_index, page_size: _reg_flat_kv_blob(
         blob_index, {"UNITS": "nT", "LABEL": "stale label"}, page_size, n_entries=1,
     )
     path = _settings_file(tmp_path, [(0, _channel_handle(0), make)])
@@ -999,7 +997,7 @@ _NEWCHAN_TEXT = (b"\xef\xbb\xbfNEWCHAN.DISPWIDTH=\"10\"\r\nNEWCHAN.NAME=\"raw_ma
 
 
 def test_find_channel_makers_decodes_tool_label_and_parameters(tmp_path):
-    make = lambda blob_index, page_size: _reg_maker_blob(  # noqa: E731
+    make = lambda blob_index, page_size: _reg_maker_blob(
         blob_index, page_size, _maker_record("newchan.gx", "New channel", _NEWCHAN_TEXT),
     )
     path = _settings_file(tmp_path, [(0, _channel_handle(0), make)])
@@ -1013,7 +1011,7 @@ def test_find_channel_makers_decodes_tool_label_and_parameters(tmp_path):
 def test_find_channel_makers_after_entries_and_without_a_bom(tmp_path):
     """The record follows the object's key/value entries; the 2004-2006
     files write the parameter text as plain ASCII without a BOM."""
-    make = lambda blob_index, page_size: _reg_maker_blob(  # noqa: E731
+    make = lambda blob_index, page_size: _reg_maker_blob(
         blob_index, page_size,
         _maker_record("gx\\copy.gx", "Copy channel", b'COPY.FROM="lon"\r\nCOPY.TO="longitude"\r\n'),
         keyvalues={"LABEL": "Longitude"},
@@ -1028,7 +1026,7 @@ def test_find_channel_makers_after_entries_and_without_a_bom(tmp_path):
 def test_find_channel_makers_empty_parameter_set(tmp_path):
     """Real (24 corpus records): a tool that recorded no parameters stores
     only the BOM and 0x1A."""
-    make = lambda blob_index, page_size: _reg_maker_blob(  # noqa: E731
+    make = lambda blob_index, page_size: _reg_maker_blob(
         blob_index, page_size, _maker_record("grboug.gx", "Free-air and Bouguer anomaly", b"\xef\xbb\xbf"),
     )
     path = _settings_file(tmp_path, [(0, _channel_handle(0), make)])
@@ -1044,7 +1042,7 @@ def test_find_display_lists_resolves_handles_to_current_names(tmp_path):
     """Real (docs/spec.md section 9): entries identify channels by handle;
     the stored name is a cached label that a later rename leaves behind."""
     raw_mag, easting = (int(_channel_handle(i)[2:]) for i in (0, 1))
-    make = lambda blob_index, page_size: _display_list_blob(  # noqa: E731
+    make = lambda blob_index, page_size: _display_list_blob(
         blob_index, page_size, [("raw_mag", raw_mag), ("East_old", easting), ("gone", 9999)],
     )
     path = _settings_file(tmp_path, [(1, "Display List", make)])
@@ -1057,7 +1055,7 @@ def test_find_display_lists_resolves_handles_to_current_names(tmp_path):
 
 def test_find_display_lists_reads_130_byte_records(tmp_path):
     raw_mag = int(_channel_handle(0)[2:])
-    make = lambda blob_index, page_size: _display_list_blob(  # noqa: E731
+    make = lambda blob_index, page_size: _display_list_blob(
         blob_index, page_size, [("raw_mag", raw_mag)], width=130,
     )
     path = _settings_file(tmp_path, [(1, "Display List", make)])

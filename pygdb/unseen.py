@@ -18,8 +18,8 @@ import contextvars
 import os
 import struct
 import warnings
+from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Dict, Iterable, List, Optional, Set, Tuple
 
 
 class GDBUnseenFeatureWarning(UserWarning):
@@ -53,9 +53,9 @@ _MAX_LISTED = 20  # records listed per finding
 _MAX_PAYLOAD_DUMP = 512  # bytes of an unknown payload dumped in a report
 
 # (absolute path, feature) pairs already reported in this process.
-_reported: Set[Tuple[str, str]] = set()
+_reported: set[tuple[str, str]] = set()
 # While `unseen_feature_report` runs: the list its findings are collected in.
-_collector: contextvars.ContextVar[Optional[List["Finding"]]] = contextvars.ContextVar(
+_collector: contextvars.ContextVar[list[Finding] | None] = contextvars.ContextVar(
     "pygdb_unseen_collector", default=None,
 )
 
@@ -127,7 +127,7 @@ def _hexdump(data: bytes, base_offset: int = 0) -> str:
 # -- Baselines (docs/spec.md; docs/provenance/notes.md section 6.2e) ----------
 
 # Header words 8, 12, 16, 20 and 68: the same value in 49 of 49 files.
-HEADER_CONSTANT_WORDS: Dict[int, int] = {8: 0x10020000, 12: 264, 16: 0, 20: 0, 68: 0}
+HEADER_CONSTANT_WORDS: dict[int, int] = {8: 0x10020000, 12: 264, 16: 0, 20: 0, 68: 0}
 # Channel record +108 (float64) and +116 (int16): 1,247 of 1,247 channels.
 CHANNEL_PLUS_108 = 1.0
 CHANNEL_PLUS_116 = 5
@@ -156,7 +156,7 @@ EXT_PAYLOAD_LENGTH = 80
 
 # -- Checks: each `_find_*` returns findings, each `check_*` emits them --------
 
-def _find_header(header: bytes) -> List[Finding]:
+def _find_header(header: bytes) -> list[Finding]:
     odd = []
     for offset, expected in HEADER_CONSTANT_WORDS.items():
         if len(header) >= offset + 4:
@@ -173,7 +173,7 @@ def check_header(path: str, header: bytes) -> None:
     _emit(path, _find_header(header))
 
 
-def _find_channels(channels) -> List[Finding]:
+def _find_channels(channels) -> list[Finding]:
     odd, dumps = [], []
     for c in channels:
         if len(c.raw) < 118:
@@ -200,7 +200,7 @@ def check_channels(path: str, channels) -> None:
     _emit(path, _find_channels(channels))
 
 
-def _find_users(data: bytes, user_table_start: int, users_max: int) -> List[Finding]:
+def _find_users(data: bytes, user_table_start: int, users_max: int) -> list[Finding]:
     live = []
     for i in range(max(users_max, 0)):
         rec = data[user_table_start + i * 128:user_table_start + (i + 1) * 128]
@@ -226,7 +226,7 @@ def check_users(path: str, data: bytes, user_table_start: int, users_max: int) -
     _emit(path, _find_users(data, user_table_start, users_max))
 
 
-def _find_lines(data: bytes, lines) -> List[Finding]:
+def _find_lines(data: bytes, lines) -> list[Finding]:
     types, blocks, type_dumps, block_dumps = [], [], [], []
     for line in lines:
         start = line.offset + 32  # the true record start (docs/spec.md section 2.1)
@@ -279,7 +279,7 @@ def _ipj_members(obj: bytes):
         index += 1
 
 
-def _find_ipj(obj: bytes, texts: Dict[str, str]) -> List[Finding]:
+def _find_ipj(obj: bytes, texts: dict[str, str]) -> list[Finding]:
     """Findings for one gated IPJ object, or `[]` if it has no decodable
     name -- the same "not a real coordinate-system entry" case
     `find_projection_parameters` skips (docs/spec.md section 8). These are
@@ -294,7 +294,7 @@ def _find_ipj(obj: bytes, texts: Dict[str, str]) -> List[Finding]:
     method = struct.unpack_from("<i", obj, registry._IPJ_METHOD_OFFSET)[0]
     raw = struct.unpack_from(f"<{registry._IPJ_PARAMETER_COUNT}d", obj, registry._IPJ_PARAMETERS_OFFSET)
     slots = ", ".join("unset" if v == -1.0e32 else repr(v) for v in raw)
-    text: Optional[str] = texts.get(name)
+    text: str | None = texts.get(name)
     text_part = f"; registry text {text!r}" if text else "; no registry text"
     evidence = f"coordinate system {name!r}, method code {method}, slots [{slots}]{text_part}"
     record = "projection record:\n" + _hexdump(obj[104:registry._IPJ_MIN_LENGTH], 104)
@@ -353,13 +353,13 @@ def check_admin_objects(path: str) -> None:
         except (OSError, struct.error, ValueError):
             return
 
-    texts: Dict[str, str] = {}
+    texts: dict[str, str] = {}
     for obj in objects.values():
         kv = registry._decode_reg_flat_keyvalues(obj)
         if kv and "_PJ_NAME" in kv and "_PJ_PROJECTION" in kv:
             texts[kv["_PJ_NAME"].strip('"')] = kv["_PJ_PROJECTION"]
 
-    findings: List[Finding] = []
+    findings: list[Finding] = []
     maker_fields = []
     for slot, obj in objects.items():
         tag = obj[44:48]
@@ -450,7 +450,7 @@ def unseen_feature_report(path: str) -> str:
 
     from .gdb import GDB
 
-    findings: List[Finding] = []
+    findings: list[Finding] = []
     token = _collector.set(findings)
     try:
         db = GDB(path)

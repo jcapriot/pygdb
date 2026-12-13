@@ -9,13 +9,17 @@ import struct
 import numpy as np
 import numpy.testing as npt
 import pytest
+from helpers import (
+    BLOB_MAGIC,
+    ChannelSpec,
+    LineSpec,
+    build_gdb_bytes,
+    build_real_layout_gdb_bytes,
+    pack_line_record,
+    pack_plain_blob,
+)
 
 from pygdb import GDB
-
-from helpers import (
-    BLOB_MAGIC, ChannelSpec, LineSpec, build_gdb_bytes, build_real_layout_gdb_bytes,
-    pack_line_record, pack_plain_blob,
-)
 
 CHANNELS = [
     ChannelSpec("Fiducial", dtype_code=3),

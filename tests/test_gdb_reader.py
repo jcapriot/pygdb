@@ -9,14 +9,16 @@ from __future__ import annotations
 
 import struct
 
+import helpers
 import numpy as np
 import numpy.testing as npt
 import pytest
+from helpers import ChannelSpec, LineSpec, build_gdb_bytes, build_real_layout_gdb_bytes
 
 import pygdb.gdb_reader as gdb_reader_module
 from pygdb.gdb_reader import (
-    BlobHeader,
     COMPRESSED_BLOB_HEADER_SIZE,
+    BlobHeader,
     GDBParseWarning,
     _decode_numeric_or_string,
     check_magic,
@@ -31,9 +33,6 @@ from pygdb.gdb_reader import (
     read_channels,
     read_lines,
 )
-
-import helpers
-from helpers import ChannelSpec, LineSpec, build_gdb_bytes, build_real_layout_gdb_bytes
 
 
 @pytest.fixture(params=["python", "native"])
@@ -651,7 +650,10 @@ def test_read_blob_directory_is_none_for_the_legacy_layout_and_bad_magic(tmp_pat
 
 def test_directory_resolve_reports_each_status(tmp_path):
     from pygdb.gdb_reader import (
-        DIRECTORY_ABSENT, DIRECTORY_INVALID, DIRECTORY_LIVE, DIRECTORY_OUTSIDE,
+        DIRECTORY_ABSENT,
+        DIRECTORY_INVALID,
+        DIRECTORY_LIVE,
+        DIRECTORY_OUTSIDE,
     )
 
     path = _real_layout_file(tmp_path, unlisted=[(SIMPLE_LINES[0].name, "Easting")])

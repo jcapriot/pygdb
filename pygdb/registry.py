@@ -29,8 +29,8 @@ import math
 import re
 import struct
 import warnings
+from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
-from typing import Dict, Iterable, List, Optional, Tuple
 
 from .gdb_reader import (
     DIRECTORY_OFFSET,
@@ -62,7 +62,7 @@ _IPJ_NAME_RE = re.compile(rb" JPI\x01\x00\x00\x00([\x20-\x7e]+)\x00")
 _PROBE_SIZE = 2000
 
 
-def find_coordinate_systems(path: str, max_real_line_slot: Optional[int] = None) -> List[str]:
+def find_coordinate_systems(path: str, max_real_line_slot: int | None = None) -> list[str]:
     """
     Scan `path` for coordinate-system (map projection) names.
 
@@ -113,7 +113,7 @@ def find_coordinate_systems(path: str, max_real_line_slot: Optional[int] = None)
         lines = read_lines(path)
         max_real_line_slot = max((line.index for line in lines), default=-1)
 
-    names: List[str] = []
+    names: list[str] = []
     seen = set()
     with open(path, "rb") as f:
         for blob in iter_blobs(path):
@@ -150,9 +150,9 @@ _CHANNEL_ROLE_KEYS = {
 
 def find_channel_roles(
     path: str,
-    max_real_line_slot: Optional[int] = None,
-    channel_names: Optional[Iterable[str]] = None,
-) -> Dict[str, Optional[str]]:
+    max_real_line_slot: int | None = None,
+    channel_names: Iterable[str] | None = None,
+) -> dict[str, str | None]:
     """
     Scan `path` for which real channel plays the X/Y/Z coordinate role.
 
@@ -235,7 +235,7 @@ def find_channel_roles(
     else:
         channel_names = set(channel_names)
 
-    candidates: Dict[str, List[str]] = {role: [] for role in _CHANNEL_ROLE_KEYS}
+    candidates: dict[str, list[str]] = {role: [] for role in _CHANNEL_ROLE_KEYS}
     with open(path, "rb") as f:
         for blob in iter_blobs(path):
             line_slot, _channel_slot = blob.line_channel(chans_max)
@@ -264,7 +264,7 @@ def find_channel_roles(
                     continue  # truncated read -- the value ran past the probe window
                 candidates[role].append(chunk[start:end].decode("ascii", errors="replace"))
 
-    roles: Dict[str, Optional[str]] = {}
+    roles: dict[str, str | None] = {}
     for role, values in candidates.items():
         valid = {v for v in values if v in channel_names}
         if len(valid) > 1:
@@ -303,7 +303,7 @@ _REG_NESTED_VV_MARKER = b"\x01\x00\x00\x00" + bytes.fromhex("ff00f00f")
 _CHANNEL_OBJECT_NAME_RE = re.compile(r"__(\d+)")
 
 
-def _decode_reg_flat_keyvalues(blob_bytes: bytes) -> Optional[Dict[str, str]]:
+def _decode_reg_flat_keyvalues(blob_bytes: bytes) -> dict[str, str] | None:
     """
     Decode one administrative blob's flat `KEY\\0value\\0` registry entries.
 
@@ -345,7 +345,7 @@ def _decode_reg_flat_keyvalues(blob_bytes: bytes) -> Optional[Dict[str, str]]:
     if rest[:8] == _REG_NESTED_VV_MARKER:
         return None
     n_entries = struct.unpack_from("<i", blob_bytes, _REG_ENTRY_COUNT_OFFSET)[0]
-    result: Dict[str, str] = {}
+    result: dict[str, str] = {}
     for i in range(0, min(max(n_entries, 0) * _REG_FLAT_KV_SLOT_SIZE, len(rest)), _REG_FLAT_KV_SLOT_SIZE):
         slot = rest[i:i + _REG_FLAT_KV_SLOT_SIZE]
         m = _REG_FLAT_KV_KEY_RE.match(slot)
@@ -363,8 +363,8 @@ def _decode_reg_flat_keyvalues(blob_bytes: bytes) -> Optional[Dict[str, str]]:
 
 def find_channel_settings(
     path: str,
-    channels: Optional[Iterable[ChannelRecord]] = None,
-) -> Dict[str, Dict[str, str]]:
+    channels: Iterable[ChannelRecord] | None = None,
+) -> dict[str, dict[str, str]]:
     """
     Scan `path` for real per-channel settings recorded in its REG registry.
 
@@ -465,7 +465,7 @@ def find_channel_settings(
     channel_names = {c.index: c.name for c in channels}
 
     # {channel_slot: {key: [value, ...]}}, in blob-chain order.
-    candidates: Dict[int, Dict[str, List[str]]] = {}
+    candidates: dict[int, dict[str, list[str]]] = {}
     with open(path, "rb") as f:
         for blob in iter_blobs(path):
             if blob.blob_index < data_slots:
@@ -490,10 +490,10 @@ def find_channel_settings(
             for key, value in kv.items():
                 by_key.setdefault(key, []).append(value)
 
-    settings: Dict[str, Dict[str, str]] = {}
+    settings: dict[str, dict[str, str]] = {}
     for channel_slot, by_key in candidates.items():
         name = channel_names[channel_slot]
-        resolved: Dict[str, str] = {}
+        resolved: dict[str, str] = {}
         for key, values in by_key.items():
             distinct = set(values)
             if len(distinct) > 1:
@@ -579,7 +579,7 @@ _FALSE_ORIGIN_2SP_PARAMETERS = (
     "latitude_of_false_origin", "longitude_of_false_origin",
     "easting_at_false_origin", "northing_at_false_origin",
 )
-_GXF_METHOD_PARAMETERS: Dict[str, Tuple[str, ...]] = {
+_GXF_METHOD_PARAMETERS: dict[str, tuple[str, ...]] = {
     "Geographic": (),
     "Hotine Oblique Mercator": (
         "latitude_of_projection_centre", "longitude_of_projection_centre",
@@ -624,7 +624,7 @@ _GXF_METHOD_PARAMETERS: Dict[str, Tuple[str, ...]] = {
 # The method codes whose binary slot positions are confirmed
 # (docs/spec.md section 8): {code: (GXF method name, the slot holding each
 # of that method's Table 1 parameters, in Table 1 order)}.
-_IPJ_METHOD_LAYOUTS: Dict[int, Tuple[str, Tuple[int, ...]]] = {
+_IPJ_METHOD_LAYOUTS: dict[int, tuple[str, tuple[int, ...]]] = {
     _IPJ_METHOD_GEOGRAPHIC: ("Geographic", ()),
     _IPJ_METHOD_TRANSVERSE_MERCATOR: ("Transverse Mercator", (0, 1, 4, 5, 6)),
     _IPJ_METHOD_LAMBERT_CONIC_2SP: ("Lambert Conic Conformal (2SP)", (0, 1, 2, 3, 5, 6)),
@@ -635,13 +635,13 @@ _GXF_PROJECTION_RE = re.compile(r'\s*"([^"]*)"\s*(?:,(.*))?')
 _RADIANS_TO_ARC_SECONDS = 180.0 / math.pi * 3600.0
 
 
-def _parse_gxf_projection(text: str) -> Optional[Tuple[str, Tuple[float, ...]]]:
+def _parse_gxf_projection(text: str) -> tuple[str, tuple[float, ...]] | None:
     """`(method name, parameter values)` from a GXF projection string,
     or `None` if it doesn't parse."""
     m = _GXF_PROJECTION_RE.fullmatch(text)
     if not m:
         return None
-    values: Tuple[float, ...] = ()
+    values: tuple[float, ...] = ()
     if m.group(2) is not None and m.group(2).strip():
         try:
             values = tuple(float(v) for v in m.group(2).split(","))
@@ -650,7 +650,7 @@ def _parse_gxf_projection(text: str) -> Optional[Tuple[str, Tuple[float, ...]]]:
     return m.group(1), values
 
 
-def _values_fill_slots(values: Tuple[float, ...], slots: Tuple[Optional[float], ...]) -> bool:
+def _values_fill_slots(values: tuple[float, ...], slots: tuple[float | None, ...]) -> bool:
     """Whether `values` equal the set (non-`None`) entries of `slots`, in
     order -- how a GXF text relates to the binary parameter vector."""
     used = [v for v in slots if v is not None]
@@ -659,7 +659,7 @@ def _values_fill_slots(values: Tuple[float, ...], slots: Tuple[Optional[float], 
     )
 
 
-def _read_ascii_cstr(buf: bytes, offset: int, max_len: int = 64) -> Optional[str]:
+def _read_ascii_cstr(buf: bytes, offset: int, max_len: int = 64) -> str | None:
     """NUL-terminated ASCII string at `buf[offset:offset+max_len]`, or
     `None` if `buf` is too short or no terminating NUL is found in range
     (a truncated read, not a real empty string)."""
@@ -772,31 +772,31 @@ class ProjectionParameters:
     name: str
     datum_name: str
     ellipsoid_name: str
-    datum_transform_name: Optional[str]
+    datum_transform_name: str | None
     semi_major_axis: float
     eccentricity: float
-    central_meridian: Optional[float]
-    scale_factor: Optional[float]
-    false_easting: Optional[float]
-    false_northing: Optional[float]
-    method_code: Optional[int] = None
-    latitude_of_origin: Optional[float] = None
-    standard_parallel_1: Optional[float] = None
-    standard_parallel_2: Optional[float] = None
-    parameters: Tuple[Optional[float], ...] = ()
-    method: Optional[str] = None
-    method_parameters: Dict[str, Optional[float]] = field(default_factory=dict)
-    parameter_source: Optional[str] = None
-    prime_meridian: Optional[float] = None
-    datum_transform_parameters: Optional[Tuple[float, ...]] = None
-    units_name: Optional[str] = None
-    units_factor: Optional[float] = None
-    projection_name: Optional[str] = None
+    central_meridian: float | None
+    scale_factor: float | None
+    false_easting: float | None
+    false_northing: float | None
+    method_code: int | None = None
+    latitude_of_origin: float | None = None
+    standard_parallel_1: float | None = None
+    standard_parallel_2: float | None = None
+    parameters: tuple[float | None, ...] = ()
+    method: str | None = None
+    method_parameters: dict[str, float | None] = field(default_factory=dict)
+    parameter_source: str | None = None
+    prime_meridian: float | None = None
+    datum_transform_parameters: tuple[float, ...] | None = None
+    units_name: str | None = None
+    units_factor: float | None = None
+    projection_name: str | None = None
 
 
 def _name_method_parameters(
-    params: ProjectionParameters, texts: List[str],
-) -> Tuple[ProjectionParameters, bool]:
+    params: ProjectionParameters, texts: list[str],
+) -> tuple[ProjectionParameters, bool]:
     """
     Fill `method`, `method_parameters` and `parameter_source`.
 
@@ -853,8 +853,8 @@ def _name_method_parameters(
 
 
 def find_projection_parameters(
-    path: str, max_real_line_slot: Optional[int] = None,
-) -> Dict[str, ProjectionParameters]:
+    path: str, max_real_line_slot: int | None = None,
+) -> dict[str, ProjectionParameters]:
     """
     Scan `path` for real geodetic parameters recorded in its IPJ registry.
 
@@ -923,9 +923,9 @@ def find_projection_parameters(
         lines = read_lines(path)
         max_real_line_slot = max((line.index for line in lines), default=-1)
 
-    candidates: Dict[str, List[ProjectionParameters]] = {}
+    candidates: dict[str, list[ProjectionParameters]] = {}
     # {coordinate-system name: [_PJ_PROJECTION text, ...]}, in blob-chain order.
-    texts: Dict[str, List[str]] = {}
+    texts: dict[str, list[str]] = {}
     with open(path, "rb") as f:
         for blob in iter_blobs(path):
             line_slot, _channel_slot = blob.line_channel(chans_max)
@@ -961,7 +961,7 @@ def find_projection_parameters(
             layout = _IPJ_SLOTS.get(method, {})
             named = {key: slots[slot] for key, slot in layout.items()}
 
-            def _double(offset: int) -> Optional[float]:
+            def _double(offset: int) -> float | None:
                 v = struct.unpack_from("<d", chunk, offset)[0]
                 return None if v == _IPJ_DUMMY_FLOAT else v
 
@@ -1013,7 +1013,7 @@ def find_projection_parameters(
             f"using the text"
         )
 
-    result: Dict[str, ProjectionParameters] = {}
+    result: dict[str, ProjectionParameters] = {}
     for name, params_list in candidates.items():
         distinct = []
         for p in params_list:
@@ -1071,7 +1071,7 @@ class ChannelMaker:
 
     tool: str
     label: str
-    parameters: Dict[str, str]
+    parameters: dict[str, str]
 
 
 @dataclass(eq=True)
@@ -1093,10 +1093,10 @@ class DisplayListEntry:
 
     label: str
     handle: int
-    channel: Optional[str]
+    channel: str | None
 
 
-def _live_admin_objects(path: str) -> Dict[int, bytes]:
+def _live_admin_objects(path: str) -> dict[int, bytes]:
     """
     `{blob-symbol slot: object bytes}` for every live administrative object.
 
@@ -1140,7 +1140,7 @@ def _live_admin_objects(path: str) -> Dict[int, bytes]:
     return objects
 
 
-def _maker_field_offset(nested: bytes) -> Optional[int]:
+def _maker_field_offset(nested: bytes) -> int | None:
     """Offset of the 2-byte field after a `MAKER` record's tool string
     (docs/spec.md section 9), or `None` if `nested` is not that shape."""
     if (
@@ -1155,7 +1155,7 @@ def _maker_field_offset(nested: bytes) -> Optional[int]:
     return field_at
 
 
-def _decode_maker(nested: bytes) -> Optional[ChannelMaker]:
+def _decode_maker(nested: bytes) -> ChannelMaker | None:
     """A `MAKER` nested object (docs/spec.md section 9), or `None` if
     `nested` does not have that shape."""
     field_at = _maker_field_offset(nested)
@@ -1181,7 +1181,7 @@ def _decode_maker(nested: bytes) -> Optional[ChannelMaker]:
     return ChannelMaker(tool=tool, label=label, parameters=parameters)
 
 
-def _decode_reg_maker(blob_bytes: bytes) -> Optional[ChannelMaker]:
+def _decode_reg_maker(blob_bytes: bytes) -> ChannelMaker | None:
     """The `MAKER` record of one registry object, if it has one: after the
     object's `+124` entries comes an int32 count of nested objects, and a
     count of 1 is followed by the record (docs/spec.md section 9)."""
@@ -1189,7 +1189,7 @@ def _decode_reg_maker(blob_bytes: bytes) -> Optional[ChannelMaker]:
     return None if nested is None else _decode_maker(nested)
 
 
-def _reg_nested_object(blob_bytes: bytes) -> Optional[bytes]:
+def _reg_nested_object(blob_bytes: bytes) -> bytes | None:
     """The bytes of a registry object's single nested object, if it has
     exactly one (see `_decode_reg_maker`)."""
     if blob_bytes[44:48] != _REG_OBJECT_NAME or len(blob_bytes) < _REG_PREAMBLE_SIZE + 4:
@@ -1201,7 +1201,7 @@ def _reg_nested_object(blob_bytes: bytes) -> Optional[bytes]:
     return blob_bytes[count_at + 4:]
 
 
-def _reg_maker_field(blob_bytes: bytes) -> Optional[int]:
+def _reg_maker_field(blob_bytes: bytes) -> int | None:
     """The 2-byte field after the tool string of a registry object's
     `MAKER` record (always 0 in the corpus), or `None` without one."""
     nested = _reg_nested_object(blob_bytes)
@@ -1211,7 +1211,7 @@ def _reg_maker_field(blob_bytes: bytes) -> Optional[int]:
     return None if field_at is None else struct.unpack_from("<H", nested, field_at)[0]
 
 
-def _reg_maker_tool(blob_bytes: bytes) -> Optional[str]:
+def _reg_maker_tool(blob_bytes: bytes) -> str | None:
     """The tool name of a registry object's `MAKER` record, or `None`."""
     nested = _reg_nested_object(blob_bytes)
     field_at = None if nested is None else _maker_field_offset(nested)
@@ -1220,7 +1220,7 @@ def _reg_maker_tool(blob_bytes: bytes) -> Optional[str]:
     return nested[80:field_at].split(b"\x00")[0].decode("latin-1")
 
 
-def _channel_handles(path: str, channels: Optional[Iterable[ChannelRecord]]):
+def _channel_handles(path: str, channels: Iterable[ChannelRecord] | None):
     """`(names by channel slot, channel handle base)`, or `None` when the
     file has no readable header."""
     with open(path, "rb") as f:
@@ -1237,8 +1237,8 @@ def _channel_handles(path: str, channels: Optional[Iterable[ChannelRecord]]):
 
 def find_channel_makers(
     path: str,
-    channels: Optional[Iterable[ChannelRecord]] = None,
-) -> Dict[str, ChannelMaker]:
+    channels: Iterable[ChannelRecord] | None = None,
+) -> dict[str, ChannelMaker]:
     """
     Scan `path` for how each channel was made.
 
@@ -1286,7 +1286,7 @@ def find_channel_makers(
     symbols = read_blob_symbols(path)
     if symbols is None or not page_size:
         return {}
-    candidates: Dict[int, List[ChannelMaker]] = {}
+    candidates: dict[int, list[ChannelMaker]] = {}
     with open(path, "rb") as f:
         for blob in iter_blobs(path):
             if blob.blob_index < data_slots:
@@ -1305,7 +1305,7 @@ def find_channel_makers(
             maker = _decode_reg_maker(data[:end])
             if maker is not None:
                 candidates.setdefault(channel_slot, []).append(maker)
-    result: Dict[str, ChannelMaker] = {}
+    result: dict[str, ChannelMaker] = {}
     for channel_slot, makers in candidates.items():
         name = channel_names[channel_slot]
         distinct = []
@@ -1324,8 +1324,8 @@ def find_channel_makers(
 
 def find_display_lists(
     path: str,
-    channels: Optional[Iterable[ChannelRecord]] = None,
-) -> List[List[DisplayListEntry]]:
+    channels: Iterable[ChannelRecord] | None = None,
+) -> list[list[DisplayListEntry]]:
     """
     Read the file's `Display List` objects.
 
@@ -1367,7 +1367,7 @@ def find_display_lists(
     if symbols is None:
         return []
     objects = _live_admin_objects(path)
-    lists: List[List[DisplayListEntry]] = []
+    lists: list[list[DisplayListEntry]] = []
     for slot in sorted(k for k, name in symbols.items() if name == _DISPLAY_LIST_NAME):
         data = objects.get(slot)
         if data is None:

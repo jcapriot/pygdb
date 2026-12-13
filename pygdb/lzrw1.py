@@ -88,7 +88,6 @@ from __future__ import annotations
 import struct
 import warnings
 from dataclasses import dataclass
-from typing import List, Optional
 
 try:
     from . import _native as _native_ext
@@ -225,7 +224,7 @@ def _lzrw1_decompress_py(data: bytes, start: int, decompressed_length: int) -> b
 
 @dataclass
 class SpeedChunk:
-    magic_offset: Optional[int]  # offset of the 16-byte magic sub-header; None for a
+    magic_offset: int | None  # offset of the 16-byte magic sub-header; None for a
                                  # continuation chunk, which has no magic of its own
     subtype: int                # 1 = DB_COMP_SPEED, 2 = DB_COMP_SIZE
     decompressed_length: int
@@ -462,7 +461,7 @@ def _decode_speed_blob_py(data: bytes, total_decompressed_length: int = 0):
     if total_decompressed_length <= len(out):
         return out
 
-    parts: List[bytes] = [out]
+    parts: list[bytes] = [out]
     produced = len(out)
     header_start = first.payload_offset - 12  # where this chunk's sub-header began
     chunk_length = first.chunk_length
