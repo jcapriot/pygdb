@@ -896,7 +896,11 @@ def test_fiducial_pair_decodes_on_every_modern_data_blob(all_gdb_sample_paths):
                 blob.reserved_200 == 200
                 and (blob.gs_type_code in GS_TYPE_NAMES or -256 <= blob.gs_type_code < 0)
             )
-            if modern and blob.fid_start is None:
+            # An empty plain blob (row_count 0) holds the dummy pair (-1e32,
+            # -1e32), which correctly reads as None. (A compressed blob's
+            # row_count field is the increment's low half, so it can't be used.)
+            empty = blob.reserved_200 == 200 and blob.row_count == 0
+            if modern and not empty and blob.fid_start is None:
                 failures.append(f"{_basename(path)}: blob_index {blob.blob_index} "
                                 f"(class {blob.reserved_200}) has no usable fiducial pair")
     assert not failures, "\n".join(failures[:20])

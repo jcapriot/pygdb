@@ -29,7 +29,7 @@ from there.
   pair, or `None` where the header doesn't (administrative blobs, older
   files). No export moves values by it.
 
-### Changed (docs)
+### Documentation
 
 - `docs/spec.md` sections 6.3, 6.4 and 7.4: both blob header layouts end
   in fiducial start, fiducial increment, row count and type code (plain at
