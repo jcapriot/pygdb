@@ -25,6 +25,27 @@ repos:
       - id: ruff-format
         types_or: [python, pyi]
 
+  # The Rust checks need cargo, rustfmt and clippy on your PATH. pyo3's build
+  # script also looks for a Python (it only reads its version, nothing is
+  # installed), and you can point it at one with PYO3_PYTHON.
+  - repo: local
+    hooks:
+      - id: cargo-fmt
+        name: cargo fmt --check
+        entry: cargo fmt --manifest-path rust/Cargo.toml -- --check
+        language: system
+        files: ^rust/
+        pass_filenames: false
+      - id: cargo-clippy
+        name: cargo clippy
+        entry: cargo clippy --manifest-path rust/Cargo.toml --all-targets -- -D warnings
+        language: system
+        files: ^rust/
+        pass_filenames: false
+
 # Report on PRs instead of pushing fix commits onto contributors' branches.
+# pre-commit.ci has no Rust toolchain, so the cargo hooks run locally and in
+# .github/workflows/lint.yml instead.
 ci:
   autofix_prs: false
+  skip: [cargo-fmt, cargo-clippy]

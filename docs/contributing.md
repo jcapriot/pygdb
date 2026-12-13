@@ -117,6 +117,12 @@ pre-commit install   # run the checks on every commit
 pre-commit run --all-files
 ```
 
+The Rust extension is checked with `cargo fmt` and `cargo clippy` (warnings
+are errors), and `rust/Cargo.toml` forbids `unsafe` code outright. Those two
+hooks run locally and in `.github/workflows/lint.yml` (pre-commit.ci has no
+Rust toolchain), so you need `cargo`, `rustfmt` and `clippy` installed for
+`pre-commit` to run them.
+
 The one-time reformat and the mechanical typing cleanup before it are
 listed in `.git-blame-ignore-revs`. GitHub's blame view skips them on its
 own, and locally you can do the same with:
