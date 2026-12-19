@@ -351,7 +351,14 @@ class ChannelRecord:
         dtype_ok = self.dtype_code in GS_TYPE_NAMES or -256 <= self.dtype_code < 0
         format_ok = self.format_code in DB_CHAN_FORMAT_NAMES
         width_ok = self.array_width >= 1
-        return dtype_ok and format_ok and width_ok
+        # Real channels always have a positive display width at +94 (int16);
+        # leftover OLE2 directory entries and text fragments in unused channel
+        # capacity can pass the three checks above while reading +94 == 0
+        # (observed in 7 GSQ files including DB_Mag_1210.gdb, DB_451.gdb).
+        disp_width_ok = (
+            len(self.raw) < 96 or struct.unpack_from("<h", self.raw, 94)[0] >= 1
+        )
+        return dtype_ok and format_ok and width_ok and disp_width_ok
 
 
 def _read_name(raw: bytes, offset: int, max_len: int = 64):
@@ -756,6 +763,17 @@ class LineRecord:
         The record's raw, undecoded bytes.
     name_is_clean : bool, default True
         See `ChannelRecord.name_is_clean`.
+    bearing : float or None, default None
+        **[CONFIRMED]** Line azimuth in degrees clockwise from grid North
+        (true record offset `+104..+107`, `float32`), or `None` when unset
+        (`rDUMMY = -1.0e32`). Cross-validated to `0.000004°` median error
+        against decoded `(X, Y)` line endpoints on all 46 lines of GSQ
+        `gg001299` (`DB_Mag_1299.gdb`).
+    fid_start : float or None, default None
+        **[CONFIRMED]** Line-level fiducial start (true record offset
+        `+108..+115`, `float64`), or `None` when unset (`-9.0e31`).
+        Cross-validated with exact `0.0` difference against every channel
+        blob's `fid_start` on all 425 lines of GSQ `mg001069` (`DB_1069.gdb`).
 
     Notes
     -----
@@ -782,6 +800,8 @@ class LineRecord:
     category_code: int | None
     raw: bytes
     name_is_clean: bool = True
+    bearing: float | None = None
+    fid_start: float | None = None
 
     @property
     def category_name(self) -> str:
@@ -793,6 +813,10 @@ class LineRecord:
         )
 
 
+_LINE_BEARING_UNSET = bytes.fromhex("aec59df4")  # float32 -1.0e32 (rDUMMY)
+_LINE_FID_START_UNSET = bytes.fromhex("14e384bcd6bf91c6")  # float64 -9.0e31
+
+
 def _parse_line_record(data: bytes, rec_start: int, index: int) -> LineRecord:
     raw = data[rec_start : rec_start + SYMBOL_RECORD_SIZE]
     name, is_clean = _read_name(raw, 32)
@@ -800,6 +824,23 @@ def _parse_line_record(data: bytes, rec_start: int, index: int) -> LineRecord:
         category_code = struct.unpack_from("<i", raw, 108)[0]
     except struct.error:
         category_code = None
+    # True record starts at rec_start + 32 (docs/spec.md section 2.1):
+    # true +104..+107 (float32) = line bearing (deg CW from grid North),
+    # true +108..+115 (float64) = line fiducial start.
+    bearing: float | None = None
+    fid_start: float | None = None
+    true_start = rec_start + 32
+    if true_start + 116 <= len(data):
+        b_bytes = data[true_start + 104 : true_start + 108]
+        if b_bytes != _LINE_BEARING_UNSET:
+            b_val = struct.unpack("<f", b_bytes)[0]
+            if np.isfinite(b_val) and 0.0 <= b_val <= 360.0:
+                bearing = float(b_val)
+        f_bytes = data[true_start + 108 : true_start + 116]
+        if f_bytes != _LINE_FID_START_UNSET:
+            f_val = struct.unpack("<d", f_bytes)[0]
+            if np.isfinite(f_val):
+                fid_start = float(f_val)
     return LineRecord(
         index=index,
         offset=rec_start,
@@ -807,6 +848,8 @@ def _parse_line_record(data: bytes, rec_start: int, index: int) -> LineRecord:
         category_code=category_code,
         raw=raw,
         name_is_clean=is_clean,
+        bearing=bearing,
+        fid_start=fid_start,
     )
 
 

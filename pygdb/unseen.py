@@ -16,6 +16,7 @@ Nothing is ever sent anywhere.
 from __future__ import annotations
 
 import contextvars
+import math
 import os
 import struct
 import warnings
@@ -142,11 +143,14 @@ CHANNEL_PLUS_116 = 5
 USER_CATEGORY = 0x20000
 USER_PLUS_124 = -1
 USER_FREE_BIT = 0x10000
-# Line types (true +96) seen: DB_LINE_TYPE NORMAL, TIE, RANDOM (5,575 lines).
-LINE_TYPES_SEEN = frozenset({0, 2, 6})
-# The line record's true +104..+123, identical on 5,575 of 5,575 lines:
-# float32 -1e32, float64 -9e31, float64 +1e32.
+# Line types (true +96) seen: DB_LINE_TYPE NORMAL (0), TIE (2), SPECIAL (3),
+# TREND (5), RANDOM (6) (docs/spec.md section 3.2).
+LINE_TYPES_SEEN = frozenset({0, 2, 3, 5, 6})
+# Default unset sentinel for the line record's true +104..+123:
+# float32 -1e32 (bearing unset), float64 -9e31 (fid_start unset),
+# float64 +1e32 (+116..+123, still never seen populated).
 LINE_BLOCK = bytes.fromhex("aec59df414e384bcd6bf91c6176e05b5b5b89346")
+_LINE_BLOCK_TAIL = LINE_BLOCK[12:20]
 # IPJ method codes with a known layout, and slot 7 (unset on 107 of 107).
 IPJ_METHODS_SEEN = frozenset({1, 3, 11, 14})
 # IPJ members 1-3 from their 16-byte index onward, 107 of 107 objects:
@@ -258,7 +262,14 @@ def _find_blobs(path: str, blobs: Iterable) -> list[Finding]:
                 or blob.fid_increment != PLAIN_FID_INCREMENT
             ):
                 plain.append(blob)
-        elif cls == 202 and blob.fid_start is None:
+        elif (
+            cls == 202
+            and blob.fid_start is None
+            and not _blob_has_rdummy_fiducial(path, blob)
+        ):
+            # Compressed blobs with an unset (rDUMMY, rDUMMY) fiducial pair
+            # (-1e32, -1e32 at +32..+47) occur in real surveys (e.g. GSQ
+            # DB_Mag_1299.gdb, 2,272 of 2,272 blobs) and read normally.
             compressed.append(blob)
 
     def describe(blob) -> str:
@@ -314,6 +325,28 @@ def check_blobs(path: str, blobs: Iterable) -> None:
     _emit(path, _find_blobs(path, blobs))
 
 
+def _blob_has_rdummy_fiducial(path: str, blob) -> bool:
+    """True if a compressed blob's +32..+47 fiducial pair holds `(rDUMMY, rDUMMY)`."""
+    try:
+        with open(path, "rb") as f:
+            f.seek(blob.offset + 32)
+            return f.read(16) == _RDUMMY * 2
+    except OSError:
+        return False
+
+
+def _is_stranded_channel_record(rec: bytes, category: int, plus_124: int) -> bool:
+    """True if an unused user-table slot holds a leftover channel record from
+    before a database resize (observed in GSQ DB_AGG_1164.gdb, slots 4-9):
+    channel `+108 == 1.0`, `+116 == 5`, `+118 >= 1`, `+124 == 0`, with the
+    channel dtype code sitting at the user-category offset (`+84`)."""
+    if category == USER_CATEGORY or plus_124 != 0:
+        return False
+    v108 = struct.unpack_from("<d", rec, 108)[0]
+    v116, v118 = struct.unpack_from("<hh", rec, 116)
+    return v108 == CHANNEL_PLUS_108 and v116 == CHANNEL_PLUS_116 and v118 >= 1
+
+
 def _find_users(data: bytes, user_table_start: int, users_max: int) -> list[Finding]:
     live = []
     for i in range(max(users_max, 0)):
@@ -321,8 +354,13 @@ def _find_users(data: bytes, user_table_start: int, users_max: int) -> list[Find
         if len(rec) < 128:
             return []  # not all read -- say nothing rather than guess
         category = struct.unpack_from("<i", rec, 84)[0]
-        if rec[8] and not category & USER_FREE_BIT:
-            live.append((i, category, struct.unpack_from("<i", rec, 124)[0]))
+        plus_124 = struct.unpack_from("<i", rec, 124)[0]
+        if (
+            rec[8]
+            and not category & USER_FREE_BIT
+            and not _is_stranded_channel_record(rec, category, plus_124)
+        ):
+            live.append((i, category, plus_124))
     if len(live) == 1 and all(
         cat == USER_CATEGORY and v == USER_PLUS_124 for _, cat, v in live
     ):
@@ -346,6 +384,24 @@ def check_users(path: str, data: bytes, user_table_start: int, users_max: int) -
     _emit(path, _find_users(data, user_table_start, users_max))
 
 
+def _is_known_line_block(block: bytes) -> bool:
+    """True if a line record's true `+104..+123` holds only confirmed fields:
+    - `+104..+107` (`<f4`): unset (`-1e32`) or finite bearing in `[0, 360]`.
+    - `+108..+115` (`<f8`): unset (`-9e31`) or finite line `fid_start`.
+    - `+116..+123` (`<f8`): still always `+1e32` (`_LINE_BLOCK_TAIL`)."""
+    if len(block) != 20 or block[12:20] != _LINE_BLOCK_TAIL:
+        return False
+    if block[0:4] != LINE_BLOCK[0:4]:
+        bearing = struct.unpack_from("<f", block, 0)[0]
+        if not (math.isfinite(bearing) and 0.0 <= bearing <= 360.0):
+            return False
+    if block[4:12] != LINE_BLOCK[4:12]:
+        fid_start = struct.unpack_from("<d", block, 4)[0]
+        if not math.isfinite(fid_start):
+            return False
+    return True
+
+
 def _find_lines(data: bytes, lines) -> list[Finding]:
     types, blocks, type_dumps, block_dumps = [], [], [], []
     for line in lines:
@@ -358,7 +414,7 @@ def _find_lines(data: bytes, lines) -> list[Finding]:
             types.append(f"line {line.name!r}: type {line_type}")
             type_dumps.append(f"line {line.name!r} record:\n{record}")
         block = data[start + 104 : start + 124]
-        if block != LINE_BLOCK:
+        if not _is_known_line_block(block):
             blocks.append(f"line {line.name!r}: {block.hex()}")
             block_dumps.append(f"line {line.name!r} record:\n{record}")
     findings = []
