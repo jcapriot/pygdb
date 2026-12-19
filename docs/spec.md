@@ -929,30 +929,26 @@ an 80×+ size range (9.6MB to 807MB) and 2 unrelated deliveries,
 *configured* with, not a guarantee that any particular byte was
 actually compressed with it.
 
-**A blob that fits in one page is stored plain -- [CONFIRMED] on the
-corpus; the exact byte boundary is [UNKNOWN].** In every file that
-contains compressed blobs (18 files, 27,932 blobs), no compressed blob's
-data fits in a page: the smallest decompressed size (§7.4 `+24`) is 1,032
-bytes at the 1,024-byte page size, and 32,788 at 32,768. In the 8 files
-that mix compressed and plain data blobs (1,258 non-empty plain blobs),
-every plain blob's data plus its 48-byte header fits in one page (the
-largest, 972 bytes, totals 1,020 of 1,024). The same holds for
-`DB_COMP_SPEED` and `DB_COMP_SIZE` and at both page sizes. It is a size
+**A small blob is stored plain -- [CONFIRMED] on the corpus; the exact
+byte boundary is [UNKNOWN].** In files that contain compressed blobs, the
+data's size decides: at the 1,024-byte page size no compressed blob holds
+less than 1,004 bytes (decompressed, §7.4 `+24`) and no plain blob more
+than 1,000, over 48 files, freed blobs included. The one 32,768-byte-page
+file agrees. The same holds for `DB_COMP_SPEED` and `DB_COMP_SIZE`. A plain
+blob just under the boundary does not fit in one page with its 48-byte
+header (1,048 bytes), so the rule is not "fits in one page". It is a size
 rule, not a space-saving one: 32 of the 50 compressed blobs in `oruzgan`
 and `zark_shapes` take the same number of pages as their raw data would
 or one more. The cutoff on a blob's data size is bracketed, not pinned:
 
 | Page size | Largest plain | Smallest compressed | Cutoff lies in |
 |---|---|---|---|
-| 1,024 | 972 (page - 52) | 1,032 (page + 8) | page - 52 .. page + 7 |
+| 1,024 | 1,000 (page - 24) | 1,004 (page - 20) | page - 24 .. page - 21 |
 | 32,768 | 31,664 (page - 1,104) | 32,788 (page + 20) | page - 1,104 .. page + 19 |
 
 If the rule is the page size plus a fixed offset, both files must agree, so
-the offset is between -52 and +7 bytes. If it is a fraction of the page, it
-is between 96.6% and 100.06%. Two natural rules fall inside, `page_size - 48`
-(the last size that fits one page with its 48-byte header) and `page_size`
-itself, but so does anything in between or just above, and no blob in the
-corpus tells them apart. (Provenance notes §6.5g.)
+the offset is between -24 and -21 bytes. If it is a fraction of the page, it
+is between 97.7% and 98%. (Provenance notes §6.5g.)
 
 This also accounts for 10 of the files that "declare compression but
 contain none": `1210_*`, `1211_*`, `FALLON_GRAV_BASE` and `Darainoor_Nx`

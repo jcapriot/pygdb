@@ -4596,3 +4596,15 @@ scan's flagged files.
   file. The first such file (notes 6.3i).
 - Not fetched: `DB_Mag_104146` (4.85 GB), flagged for the same line field.
 
+Measuring the plain/compressed cutoff over every file with compressed blobs:
+at the 1,024-byte page the largest plain blob holds 1,000 bytes of data and
+the smallest compressed one 1,004, freed blobs included. That replaces the
+earlier 972..1,031 bracket and drops the "fits in one page with its header"
+reading (notes 6.5g).
+
+`DB_Mag_104146` (5,206,700,032 bytes), the last flagged file: 28 channels,
+2,588 lines, no unseen features, and it keeps to the cutoff above. Its
+directory lists 12,429 (line, channel) blobs in 6 channels as not live
+(`GR1_NL`, `GR2_NL`, `RADAR_L`, `SRTM`, `TF1_ML_1VD` and one more), another
+case of whole channels freed (notes 6.1c).
+

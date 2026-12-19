@@ -1948,8 +1948,8 @@ unset.
   scalars. The leftover records of section 6.2d read 0 at all three. This
   corrects "every genuine channel has width 1 or more".
 - `DB_1152` stores 996-byte blocks plain with a 1,024-byte page in a
-  compressing file. In section 6.5g's terms the cutoff is now between 996
-  and `page_size + 7` bytes.
+  compressing file. Section 6.5g has the current bracket (1,000 to 1,003
+  bytes at that page size).
 
 ### 6.3h Header word 116 with no orphaned blob -- [UNKNOWN]
 
@@ -1970,6 +1970,10 @@ Extension Objects`, 24 `__<n>` channel registries, `ATLAS.GDB.LASTACCESSED`
 and two `GRIDGEN_BLOB_*` entries. The bytes `__dbreg`, `IPJ\0` and `_PJ_`
 do not occur in the file, although it has `easting_gda2020` and
 `northing_gda2020` channels. A database registry is therefore optional.
+
+GSQ `DB_Mag_104146.gdb` (5.2 GB, the largest file read so far) is a further
+case of whole channels freed (section 6.1c): 12,429 (line, channel) blobs in
+6 channels are off the directory.
 
 ### 6.4 Actual channel data — [CONFIRMED] column-major layout, [UNKNOWN] indexing
 
@@ -2647,20 +2651,21 @@ all, and 1 and 2 of them respectively take one page *more* than raw. If
 the writer compressed only when it helped, those would be stored plain.
 
 **The cutoff is bracketed, not pinned.** In bytes of data, relative to the
-page size:
+page size, over 49 files with compressed blobs (the GSQ batch of session 25
+included):
 
 | Page size | Largest plain | Smallest compressed | Cutoff lies in |
 |---|---|---|---|
-| 1,024 | 972 (page - 52) | 1,032 (page + 8) | page - 52 .. page + 7 |
+| 1,024 | 1,000 (page - 24) | 1,004 (page - 20) | page - 24 .. page - 21 |
 | 32,768 | 31,664 (page - 1,104) | 32,788 (page + 20) | page - 1,104 .. page + 19 |
 
-For a rule of the form "page size plus a fixed offset" both files must
-agree, which leaves an offset of -52 to +7 bytes (the 1,024-byte file gives
-the tight bounds). For a fraction of the page it leaves 96.6% to 100.06%.
-`page_size - 48` (the last size that fits one page with its 48-byte
-header) and `page_size` are both inside, 4 bytes from the lower bound for
-the first, and so is everything in between or just above. No blob in the
-corpus tells them apart.
+The 1,000-byte plain blobs are in `DB_1072_N_rad`, `DB_Rad_1076` and
+`DB_Rad_1286`; the 1,004-byte compressed one in `DB_Mag_1210`, with 1,008 in
+`DB_Mag_334`, `DB_Rad_1076` and `DB_Rad_1286`. No blob at the 1,024-byte
+page size, live or freed, is on the wrong side. With the 48-byte plain
+header a 1,000-byte blob needs two pages, so the rule is not "fits in one
+page", as first written above (`page_size - 48` = 976 is now ruled out as
+the cutoff). A fixed offset of -24 to -21 bytes satisfies both page sizes.
 
 **What this explains in section 6.5f.** Ten of the files that declare
 compression with no compressed data (`1210_Sep_18..21_2024_SMW`,

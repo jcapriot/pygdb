@@ -308,11 +308,11 @@ def test_blobs_over_one_page_are_compressed_in_a_file_that_compresses(
     all_gdb_sample_paths,
 ):
     """
-    docs/spec.md section 7.6: in a file that holds compressed blobs, no
-    compressed blob's data fits in one page, and (where plain data blobs
-    sit beside them) no plain blob's data plus its 48-byte header exceeds
-    one page. A new sample that breaks either has found something new:
-    log it in docs/provenance rather than loosening this.
+    docs/spec.md section 7.6: in a file that holds compressed blobs, every
+    compressed blob has more than `page_size - 24` bytes of data and no
+    plain data blob more than `page_size - 21`. The exact cutoff lies in
+    between. A new sample that breaks either has found something new: log
+    it in docs/provenance rather than loosening this.
     """
     from pygdb.gdb_reader import GS_TYPE_NUMPY_DTYPE
 
@@ -337,7 +337,7 @@ def test_blobs_over_one_page_are_compressed_in_a_file_that_compresses(
             raw = f.read()
         for blob in compressed:
             size = struct.unpack_from("<i", raw, blob.offset + 24)[0]
-            if size <= page_size - 48:
+            if size <= page_size - 24:
                 failures.append(
                     f"{_basename(path)}: compressed blob {blob.blob_index} "
                     f"has only {size} bytes of data (page {page_size})"
@@ -346,9 +346,7 @@ def test_blobs_over_one_page_are_compressed_in_a_file_that_compresses(
         mixed_files += bool(plain)
         for blob in plain:
             w = width(blob.gs_type_code)
-            # The exact cutoff is unknown, somewhere up to page_size + 7
-            # bytes of data (996 is stored plain in DB_1152).
-            if w is not None and blob.row_count * w > page_size + 7:
+            if w is not None and blob.row_count * w > page_size - 21:
                 failures.append(
                     f"{_basename(path)}: plain blob {blob.blob_index} has "
                     f"{blob.row_count * w} bytes of data (page {page_size})"
