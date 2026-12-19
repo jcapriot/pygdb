@@ -270,6 +270,12 @@ def test_line_type(tmp_path):
     assert "(line type)" in msg and "'L10': type 1" in msg
 
 
+def test_line_bearing_and_start_fiducial_are_known(tmp_path):
+    block = struct.pack("<fdd", 269.6, 974141.0, 1.0e32)
+    path = _write(tmp_path, line_blocks={"L10": block})
+    assert _notices(lambda: _open(path)) == []
+
+
 def test_line_block(tmp_path):
     path = _write(tmp_path, line_blocks={"L10": bytes(20)})
     (msg,) = _notices(lambda: _open(path))
@@ -369,17 +375,12 @@ def test_blob_class(tmp_path):
     assert "(blob class)" in msg and "class 201" in msg
 
 
-def test_plain_blob_fiducial_increment(tmp_path):
-    path = _patch_plain_blob(tmp_path, "<d", 32, 0.5)
-    (msg,) = _notices(lambda: _open(path))
-    assert "(plain blob fiducial pair)" in msg
-    assert "start 0.0, increment 0.5" in msg and "always a whole-number start" in msg
-
-
-def test_plain_blob_fractional_fiducial_start(tmp_path):
-    path = _patch_plain_blob(tmp_path, "<d", 24, 70929.2)
-    (msg,) = _notices(lambda: _open(path))
-    assert "(plain blob fiducial pair)" in msg and "start 70929.2, increment 1.0" in msg
+@pytest.mark.parametrize(
+    ("offset", "value"), [(32, 0.32999999999992724), (24, 70929.2)]
+)
+def test_any_decodable_plain_blob_fiducial_pair_is_known(tmp_path, offset, value):
+    path = _patch_plain_blob(tmp_path, "<d", offset, value)
+    assert _notices(lambda: _open(path)) == []
 
 
 def test_plain_blob_fiducial_pair_that_does_not_decode(tmp_path):
@@ -394,6 +395,12 @@ def test_compressed_blob_fiducial_pair_that_does_not_decode(tmp_path):
     (finding,) = unseen._find_blobs(path, [blob])
     assert finding.feature == "compressed blob fiducial pair"
     assert "blob 7: pair doesn't decode" in finding.evidence
+
+
+def test_unset_compressed_blob_fiducial_pair_is_known(tmp_path):
+    path = _write(tmp_path)
+    blob = _header(reserved_200=202, fid_start=None, fid_increment=None, fid_unset=True)
+    assert unseen._find_blobs(path, [blob]) == []
 
 
 @pytest.mark.parametrize("increment", [1.0, 0.125, 0.1])
@@ -417,7 +424,7 @@ def test_blob_notice_is_off_with_the_environment_variable(tmp_path, monkeypatch)
 
 
 def test_report_blob_header_has_no_write_time(tmp_path):
-    path = _patch_plain_blob(tmp_path, "<d", 32, 0.5, o16=("<i", 0x12345678))
+    path = _patch_plain_blob(tmp_path, "<d", 32, 0.0, o16=("<i", 0x12345678))
     text = _report(path)
     assert "[plain blob fiducial pair]" in text and "write time zeroed" in text
     assert "78 56 34 12" not in text

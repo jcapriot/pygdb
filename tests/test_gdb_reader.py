@@ -174,6 +174,61 @@ def test_find_channel_table_lowercase_super(tmp_path):
     assert {c.name for c in channels} == {"Fiducial", "Easting", "LineName", "Depths"}
 
 
+def test_leftover_super_record_before_the_real_one_is_skipped(tmp_path):
+    """
+    Regression test for `DB_AGG_1164` (GSQ): a freed "SUPER" record left in
+    unused line-table capacity implies a channel table whose first slot holds
+    a clean line name. The real superuser record, later in the file, must win.
+    """
+    chans_max = len(SIMPLE_CHANNELS)
+    data = bytearray(
+        build_gdb_bytes(SIMPLE_CHANNELS, SIMPLE_LINES, page_size=4096, users_max=2)
+    )
+    # Past the synthetic tables, in the padding before the blob region.
+    stale_table = 256 + (chans_max + 2 + len(SIMPLE_LINES)) * 128
+    stale_user = stale_table + chans_max * 128
+    assert stale_user + 128 <= 4096
+    data[stale_table : stale_table + 128] = helpers.pack_channel_record("L100", 0)
+    data[stale_user : stale_user + 128] = helpers.pack_user_record("SUPER", 0x10000)
+    # Put a second copy of the leftover pair first in search order.
+    real = data[256 : 256 + (chans_max + 2) * 128]
+    shifted = stale_user + 128
+    assert shifted + len(real) <= 4096
+    data[shifted : shifted + len(real)] = real
+    data[256 : 256 + len(real)] = bytes(len(real))
+    path = tmp_path / "leftover_super.gdb"
+    path.write_bytes(bytes(data))
+
+    assert gdb_reader_module.find_channel_table(bytes(data[:4096])) == shifted
+    assert {c.name for c in read_channels(str(path))} == {
+        c.name for c in SIMPLE_CHANNELS
+    }
+
+
+def test_channel_table_rejects_a_record_with_both_constants_wrong(tmp_path):
+    """Leftover text in `DB_451` (GSQ) passes the dtype, format and width
+    checks, but has garbage at both `+108` and `+116`."""
+    data = bytearray(build_gdb_bytes(SIMPLE_CHANNELS, SIMPLE_LINES))
+    struct.pack_into("<d", data, 256 + 108, 2.5e257)
+    struct.pack_into("<h", data, 256 + 116, 29555)
+    path = tmp_path / "leftover_constants.gdb"
+    path.write_bytes(bytes(data))
+
+    assert "Fiducial" not in {c.name for c in read_channels(str(path))}
+
+
+def test_a_real_channel_with_array_width_zero_is_read_as_scalar(tmp_path):
+    """`DB_Rad_129` (GSQ) stores width 0 on every channel, with the usual
+    constants at `+108`/`+116`; it used to read as having no channels."""
+    data = bytearray(build_gdb_bytes(SIMPLE_CHANNELS, SIMPLE_LINES))
+    struct.pack_into("<h", data, 256 + 118, 0)
+    path = tmp_path / "zero_width.gdb"
+    path.write_bytes(bytes(data))
+
+    widths = {c.name: c.array_width for c in read_channels(str(path))}
+    assert widths["Fiducial"] == 1
+
+
 def test_channel_table_rejects_insane_dtype_code(tmp_path):
     """
     docs/spec.md section 3.1: a real reader must sanity-check candidate
@@ -199,14 +254,16 @@ def test_channel_table_rejects_a_leftover_record_with_zero_array_width(tmp_path)
     6.2d): three real GSQ files hold 16 leftover records in unused
     channel-table capacity with clean names (e.g. a second "RADAR", "UTM
     zone 45N"), a valid dtype (0) and format (0), but array width 0 --
-    and no data. They were returned as channels. A real channel always
-    stores at least one element per fiducial.
+    and no data. They were returned as channels. They also read `+108` = 0
+    and `+116` = 0, which tells them from a real zero-width channel.
     """
     data = bytearray(build_gdb_bytes(SIMPLE_CHANNELS, SIMPLE_LINES))
     channel_table_start = 256  # matches build_gdb_bytes's own layout
     first = channel_table_start
     struct.pack_into("<h", data, first + 84, 0)  # GS_BYTE, a valid code
     struct.pack_into("<h", data, first + 118, 0)  # zero elements per fiducial
+    struct.pack_into("<d", data, first + 108, 0.0)
+    struct.pack_into("<h", data, first + 116, 0)
     path = tmp_path / "leftover_record.gdb"
     path.write_bytes(bytes(data))
 

@@ -4476,3 +4476,123 @@ fact, so the format-side result is only the corpus tally in notes.md section
    `test_blob_class_matches_chunk_magic_and_zlib_size_matches_header` holds the
    corpus facts (class and magic, subtype and `comp_level`, zlib size) so a file
    that breaks them fails loudly.
+
+## Session 22 -- a third-party scan of the Queensland GSQ portal (2026-12-19)
+
+RichardScottOZ posted two files on issue #11: `gsq_qld_gdb_pygdb_hits.md`
+and `gsq_qld_gdb_catalog.csv`, a scan of 1,178 `.gdb` resources on the GSQ
+Open Data Portal. All but 2 were read partially (header, symbol tables and a
+512 KB blob sample, over HTTP Range). The scan lists 31 entries with
+`pygdb.unseen` findings.
+
+Fetching the flagged files in full failed: the portal answered every
+request with an AWS WAF challenge (HTTP 202, `x-amzn-waf-action: challenge`,
+empty body) and the direct S3 URL with 403. Nothing below has been checked
+against file bytes here; it rests on the evidence strings in the CSV.
+
+- **Line types 3 and 5.** `DB_804` line `S11` has true `+96` = 3, as do
+  `DB_1302`'s `S20730`, `S20730.1`, `S20730.2`; `DB_1302`'s `P20549` and
+  `P20730.*` have 5. These are the vendor's `DB_LINE_TYPE_TEST` and
+  `SPECIAL` (notes section 1), on the name prefixes for those types.
+- **The line record's true `+104`.** The float32 is set in `DB_Mag_1299`
+  (314.99, 314.90), `DB_AGG_1299` (359.09, 179.11), `DB_Mag_1330` (269.62,
+  269.62) and both `104146` databases (89.98, 270.01, 270.03, 90.00). The
+  values are all in [0, 360) and pair up as reciprocals, so it reads as the
+  line's bearing in degrees. The other 16 bytes of the block are unchanged.
+- **The float64 at true `+108`.** `DB_1069` leaves `+104` unset and has
+  974141.0 on `L20011` and 1260900.0 on `L20021` where every other file seen
+  has -9e31. Meaning unknown.
+- **Likely not format features.** The `channel record +108/+116` hits are on
+  "channels" named `91`, `r zone 26`, `v`, `0` and the like, with garbage in
+  both fields, which looks like leftover slots passing `looks_sane`.
+  `DB_800`'s line types (e.g. 1634954849) are ASCII text, and
+  `DB_1277_Block_2` has one "line", `N4`, with an all-zero block: the line
+  table was probably mislocated. Whether that is the reader or the scan's
+  partial reads can't be told without the files.
+- **Unexamined.** `DB_AGG_1164` reports 6 live user records (categories
+  `0x3`, `0x5`, `+124` = 0), which would be the first multi-user file.
+
+## Session 23 -- six of the flagged GSQ files, read in full (2026-12-19)
+
+The user's browser downloaded `DB_451`, `DB_800`, `DB_804`, `DB_1069`,
+`DB_Mag_1299` and `DB_AGG_1164` into `samples/GSQ_Data/`.
+
+- **`DB_AGG_1164` returned no channels.** `SUPER` occurs three times before
+  the blob region: at 101436 and 167228 in records with `+84` = `0x10000`
+  (free), and at 170300 with `0x20000`, the real user. The reader took
+  167228, 24 slots (3,072 bytes) early, where line names pass as channel
+  names; the line table, located from it, moved too. Preferring the
+  `0x20000` record gives 18 channels and 379 lines, L lines at constant
+  easting and T lines at constant northing. The "6 live users" of session 22
+  were channel records: this is not a multi-user file.
+- **Line bearing.** On the 46 lines of `DB_Mag_1299` with true `+104` set, it
+  equals the azimuth from the first to the last `EASTING`/`NORTHING` point
+  (median difference 8e-7 degrees, maximum 1.4e-5).
+- **True `+108`.** On all 425 lines of `DB_1069` it equals the fiducial start
+  in the line's blob headers. (First `TIME` value times 20 also equals it,
+  but on only 140 lines.)
+- **Plain-blob fiducials.** All 38 lines of `DB_451` (`comp_level` 0): header
+  start equals the first `fid` value and header increment equals the second
+  minus the first, bit for bit (0.32999999999992724). The stored values are
+  rounded to 0.01 and step by 1/3 on average, so start + i * increment drifts
+  (2276.6 against 2280.0 after 1,021 rows).
+- **Unset compressed pair.** `DB_804` and `DB_Mag_1299` have non-empty
+  compressed blobs holding -1e32 in both fields. The reader returns `None`
+  as designed; the unseen-feature notice for it is a false alarm.
+- **False channels in `DB_451`.** `91`, `r zone 26`, ` 27`, `4`,
+  `ger zone 33`, `ne 34`: dtype 0, array widths 18208 to 30066, no blobs,
+  `+108`/`+116` both garbage. Not fixed yet.
+- **`DB_800` was a scan artifact:** 48 lines, no findings.
+- **`DB_804`:** `S11` reads type 3. The chain walk skips 191 pages, and
+  header word 116 doesn't match the orphan count. Not investigated.
+
+Later the same day: the six false channels in `DB_451` are now rejected, and
+`DB_804` was followed up. It is a resized database (`chans_max` 25 to 30,
+notes 6.3f), the second seen. Its 191 skipped pages are all zero and equal
+header word 116. Unset (-1e32) fiducial pairs occur in non-empty plain blobs
+too (26 on one line).
+
+## Session 24 -- eleven more GSQ files (2026-12-19)
+
+`DB_Rad_129`, `DB_Rad_1250`, `DB_Mag_1210`, `DB_Rad_1089`,
+`DB_1277_Block_2`, `DB_Rad_1100`, `DB_Mag_1330`, `DB_1152`, `DB_1302`,
+`DB_526`, `DB_Rad_585`.
+
+- `DB_Rad_129` read as having no channels: its real records store array
+  width 0. Fixed (notes 6.3g).
+- Line type 5 confirmed on `DB_1302`; bearing confirmed on 133 lines of
+  `DB_Mag_1330`.
+- The scan's channel-record hits on these files, and the all-zero line block
+  in `DB_1277_Block_2` (46 channels, 31 lines here), did not reproduce:
+  artifacts of partial reads, or leftover records now rejected.
+- Every record that owns data blobs is kept as a channel, on all 17 files.
+- `DB_1152` narrows the plain/compressed cutoff (notes 6.3g).
+
+## Session 25 -- a targeted batch of 39 GSQ files (2026-12-19)
+
+39 files picked from the GSQ Queensland scan posted on issue #11, plus the
+corpus already local.
+
+- All 39 open, return channels and lines, and keep every channel that owns
+  data blobs. The unseen-feature report finds nothing on any of them.
+- `DB_500` (free list full, 100 of 100 slots): 1,627 orphaned blob pages,
+  equal to header word 116. Another 10,866 pages do not start a blob and no
+  directory entry covers them. All 2,470 data entries match a walked blob.
+- `Rad_1098`: word 116 reads 5, but no blob is orphaned and the free list
+  has room (4 of 3,000). The blob region has one gap of 63 all-zero pages.
+  Unexplained; notes 6.3h.
+- The one unlisted record with data in `HawthorneGrav_wMasks_MF20240116`
+  (channel slot 76) has an empty name and one 681-row blob. The previous
+  reader skipped it too; it looks like a deleted channel.
+
+Later the same day: `DB_AGG_1299` and `DB_Rad_104146`, two more of the
+scan's flagged files.
+
+- The released reader (0.5.0) flags the line record block on both, as the
+  scan did; with the bearing and start fiducial fields now known, neither
+  has an unseen feature.
+- `DB_Rad_104146` (427,224,064 bytes) has 44 `REG` objects but no
+  `__dbreg` and no `IPJ` object: neither tag nor name occurs anywhere in the
+  file. The first such file (notes 6.3i).
+- Not fetched: `DB_Mag_104146` (4.85 GB), flagged for the same line field.
+

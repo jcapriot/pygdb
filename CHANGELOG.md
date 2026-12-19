@@ -8,6 +8,24 @@ minor releases may change behavior, patch releases fix bugs).
 The version number lives in `rust/Cargo.toml`; `pyproject.toml` reads it
 from there.
 
+## [Unreleased]
+
+### Fixed
+
+- A leftover, freed `SUPER` record ahead of the real superuser record no longer
+  wins the channel-table search. One public database returned no channels, and
+  its line table was located 24 slots early.
+- Channels whose record stores an array width of 0 are read as scalar
+  channels. One public database returned no channels.
+- Leftover text in unused channel slots is no longer returned as channels when
+  both of a record's constant fields are wrong.
+- No unseen-feature notice for line types 3 and 5, a set line bearing or start
+  fiducial, a non-unit plain-blob fiducial pair, or an unset one.
+
+### Added
+
+- `BlobHeader.fid_unset`.
+
 ## [0.5.0] - 2026-12-12
 
 ### Fixed
