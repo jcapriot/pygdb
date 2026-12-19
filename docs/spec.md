@@ -371,11 +371,10 @@ genuine leftover/uninitialized binary garbage in others (several real
 (NUL-terminated printable name; `dtype`/`format` codes in known valid
 ranges) rather than assume clean padding. See `provenance/notes.md` §6.2 for the
 real false-positive case this guards against. Array width (`+118`) must
-also be at least 1. Three real GSQ files hold 16 leftover records with
+also be at least 1, and display width (`+94`) at least 1. Three real GSQ files hold 16 leftover records with
 clean names -- second copies of real channel names, projection-catalog
 names -- and valid dtype and format codes, but width 0 and no data
-(`provenance/notes.md` §6.2d). Leftover records also read `+108 = 0.0`
-and `+116 = 0`.
+(`provenance/notes.md` §6.2d). A broader sweep of 1,178 public GSQ files found 7 further files (`DB_Mag_1210.gdb`, `DB_Rad_1250.gdb`, `DB_451.gdb`, `DB_Rad_129.gdb`, `DB_Rad_1089.gdb`, `DB_Rad_1100.gdb`, `DB_1152.gdb`) where leftover 128-byte Windows OLE2 directory entries (UTF-16LE `"views"` / `"data"`, whose leading ASCII byte + NUL looks like a 1-character channel name `'v'`/`'d'`) or text fragments pass dtype/format/array-width checks while reading `+94 = 0` (`display_width = 0`), `+108 != 1.0`, and `+116 != 5`, and owning zero blobs. Leftover records also read `+108 = 0.0` and `+116 = 0` in the earlier cases.
 
 ### 3.2 Line record layout (128 bytes)
 
@@ -385,16 +384,16 @@ notes.md` §6.3b) resolved most of what was previously `[UNKNOWN]`.
 
 | Rel. offset | Type | Field | Status |
 |---|---|---|---|
-| `+0` | int32 | **Previous line's type** — true `+96` of the previous record (§2.1): `DB_LINE_TYPE_*`, `0` = `NORMAL` on every `"L"` line, `2` = `TIE` on every `"T"` line, 5,003 of 5,003 once read against the right line; `6` = `RANDOM` on the `"D"` line of `afgrav.gdb` | **[CONFIRMED]** |
+| `+0` | int32 | **Previous line's type** — true `+96` of the previous record (§2.1): `DB_LINE_TYPE_*`, `0` = `NORMAL` on every `"L"` line, `2` = `TIE` on every `"T"` line, 5,003 of 5,003 once read against the right line; `3` = `SPECIAL` on `"S"` lines (`S11` in GSQ `mg000804` `DB_804.gdb`; `S20730`, `S20730.1`, `S20730.2` in GSQ `em001302` `DB_1302.gdb`); `5` = `TREND` on `"P"` lines (`P20549`, `P20730.2`..`P20730.5` in `em001302`); `6` = `RANDOM` on the `"D"` line of `afgrav.gdb` | **[CONFIRMED]** |
 | `+4` | int32 | **Previous line's flight number** (true `+100`) — mostly `0`; where it varies, adjacent line pairs share values; no independent ground truth | **[LIKELY]** |
-| `+8` | 20 bytes | Previous line's true `+104..+123`. Always the identical byte pattern when populated (4,985 of 5,003 real lines) — a float32 `-1e32` at `+8`, a float64 `+1e32` at `+20` (both the vendor's `rDUMMY` sentinels, §4), and a middle 8 bytes (`+12`) that decode exactly to the nearest float64 to a round `-9×10^31` — not itself a catalogued vendor dummy. Read at the true offsets of every live line (5,575 lines in 49 files, normal and group), the pattern is identical on all of them. An earlier count through this previous-line view found 18 all-zero blocks, which were not traced to specific records | **[CONFIRMED]** structure, real content never observed |
+| `+8` | 20 bytes | Previous line's true `+104..+123`, holding three fields: **(1) `+104..+107` (`float32`, unset `-1e32` `rDUMMY`) = line bearing in degrees clockwise from grid North** — **[CONFIRMED]** across 4 independent GSQ surveys (`gg001299`, `gg001330`, `em001277`, `mg104146`), cross-validated against `degrees(atan2(X[-1] - X[0], Y[-1] - Y[0])) % 360` on all 46 survey and tie lines of `DB_Mag_1299.gdb` with median `|diff| = 0.000004°` (`max 0.000014°`, `float32` precision); **(2) `+108..+115` (`float64`, unset `-9e31`) = line-level fiducial start (`fid_start`)** — **[CONFIRMED]** on all 425 of 425 lines of GSQ `mg001069` (`DB_1069.gdb`), matching every channel blob's `fid_start` with exact `0.0` difference; **(3) `+116..+123` (`float64`, default `+1e32`)** — still never seen populated. All three default to `aec59df4 14e384bcd6bf91c6 176e05b5b5b89346` when unset | **[CONFIRMED]** `+104` (bearing) and `+108` (`fid_start`); **[UNKNOWN]** `+116..+123` |
 | `+28` | int32 | **Previous line's version** (true `+124`) — the number after the dot in a repeat-line name: `1` for each of the 9 `.1` lines, `0` for every other line, 5,003 of 5,003 | **[CONFIRMED]** |
 | `+32` | up to 64 bytes | NUL-padded line name (note: **not** at `+8` the way channel names are — line records reserve more leading fields) | **[CONFIRMED]** |
 | `+96` | 12 bytes | Always exactly zero, 5,003 of 5,003 | **[CONFIRMED]** reserved/unused |
 | `+108` | int32 | Category code — `100` matches `DB_CATEGORY_LINE_NORMAL` exactly on every real normal line seen; `200` (`DB_CATEGORY_LINE_GROUP`) also seen; a `65536` sentinel value seen on unused capacity slots | **[CONFIRMED]** |
 | `+116` (group lines) | text | On a **group** line (category `200`) the date and line-number positions instead hold a NUL-terminated **group class name** -- `DB_Table` on all 110 group lines of six USGS files (OFR 2011-1270). Group lines have freeform names (`1000_points`, `Line_130pk`, `-100`) and type 0. The vendor's `set_group_class` sets "the Class name for a group line", and group lines of one class share a list of associated channels; that list is the `ASSOCIATED.<class>` registry key (§9) | **[CONFIRMED]** |
 | `+112` | int32 | Always exactly zero, 5,003 of 5,003 | **[CONFIRMED]** reserved/unused |
-| `+116` | float64 | A per-*file*, near-constant decimal-year timestamp (present on 18 of 22 files; the 4 oldest, 1991 GSQ, files have none) — reads as when the database itself was created/saved, not a per-line flight date (real lines in one file all share the identical value); the exact same value, byte for byte, as the user record's own `+72` (§3.3) | **[LIKELY]** |
+| `+116` | float64 | **Per-line flight date** (decimal year, true `+84`), defaulting to the database creation/save date (byte-for-byte identical to user record `+72`, §3.3) when not set per flight (present on 18 of 22 original corpus files; 4 oldest 1991 GSQ files have none). In GSQ `em001302` (`DB_1302.gdb`), lines flown on different flights carry distinct dates stepping in exact `1/365` (`0.002740`) day increments (flight 8: `2011.701370`; flights 9–10: `2011.704110`; flights 18–19: `2011.715068`; flights 20–22: `2011.717808`) | **[CONFIRMED]** |
 | `+124` | int32 | The line's own numeric line number — **4,994 of 4,994** real lines whose name ends in an integer match exactly (`"L1150"` → `1150`); for a `.1`/`.2` repeat-line name, holds the integer part only. The fraction is the line's version, stored in the *next* slot's `+28` (its own true `+124`) | **[CONFIRMED]** |
 
 Measured from the name (§2.1), one line's own values are: name `+0`,
@@ -441,7 +440,12 @@ corpus: slot 0, the default superuser** — 22 of 22 real files,
 users in 3 files turned out to be leftover embedded-blob bytes landing
 in unused table capacity by chance, indistinguishable from a name
 until checked against the same clean-name test channel records already
-needed (§3.1).
+needed (§3.1). Likewise, in a resized database (`DB_AGG_1164.gdb`, GSQ
+`gg001164`), unused user-table slots 4–9 hold 6 stranded old channel
+records (`flight`, `FIDUCIAL`, `EASTING`, `NORTHING`, `LONGITUDE`,
+`LATITUDE`, with channel `+108 = 1.0`, `+116 = 5`, `+118 = 1`, `+124 = 0`)
+whose channel dtype code (`3`/`5`) sits at the user-category offset (`+84`)
+without the `0x10000` free bit.
 
 The default super-user's name sits at the same `+8` offset as a channel
 name (case varies by file: uppercase `"SUPER"` or lowercase `"super"`
@@ -875,7 +879,7 @@ records, not exhaustively decoded:
 | `+24` | **Total decompressed size of the blob, in bytes, across every chunk** (§7.3). For a single-chunk blob this equals the chunk's own `decompressed_length`. `DB_COMP_SIZE` blobs too: their one zlib stream decompresses to exactly this many bytes | **[CONFIRMED]** — 7,015 Speed blobs and 3,414 Size blobs in the corpus, plus every real-line blob of a separately supplied file, zero exceptions |
 | `+28` | `16 + Σ chunk_length` over the whole chain — the chain's total on-disk span including the first chunk's magic | **[CONFIRMED]** — same 7,015 Speed blobs and the separately supplied file's, zero exceptions |
 | `+32` | **Fiducial start**, float64: the fiducial of this channel's first row on this line (`BlobHeader.fid_start`, `GDB.fiducial`) | **[CONFIRMED]** -- on all 1,176 data blobs of two private 10 Hz databases, start and increment reproduce, row for row, a channel on the same line whose values are exactly `start + k × increment` (provenance notes §6.6g); reproduced on the corpus: the 1,088 blobs with increment 0.125 (`DB_Mag_1212.gdb`, `DB_Mag_1213.gdb`) include a channel exactly equal to `start + k × 0.125` on all 68 lines (§6.6h) |
-| `+40` | **Fiducial increment**, float64: the fiducial step from one row to the next. `1.0`, the default, in most files, which is why it was read as a scale factor before | **[CONFIRMED]**, same evidence |
+| `+40` | **Fiducial increment**, float64: the fiducial step from one row to the next. `1.0`, the default, in most files, which is why it was read as a scale factor before. Both `+32` and `+40` can also hold the unset sentinel `rDUMMY` (`-1.0e32`, observed across all 2,272 compressed blobs of GSQ `gg001299` `DB_Mag_1299.gdb`; data decodes normally) | **[CONFIRMED]**, same evidence |
 | `+48` | **Real row count** of the whole blob (`+24` ÷ element width, for numeric types) | **[CONFIRMED]** for numeric channels — 7,015 of 7,015 corpus Speed blobs |
 | `+52` | `GS_*` type code | **[LIKELY]** |
 | `+56` | The 16-byte page-primitive magic (§7.1) begins here | **[CONFIRMED]** |
@@ -1546,10 +1550,12 @@ a user can report it (`pygdb.unseen`):
 - The user-record path (§3.3): why 11 files have none, and whether the
   3 characters hidden under the user name are an ellipsis. (Its layout
   and truncation rule are now decoded.)
-- The line record's 20-byte dummy-filled block (§3.2) — real, confirmed
-  present, but never seen holding anything but the vendor's dummy
-  sentinels. (The fields around it are now explained: they are the
-  previous line's type, flight and version, §2.1.)
+- The line record's 20-byte block (`+104..+123`, §3.2) — `+104..+107`
+  (`float32` line bearing, degrees CW from grid North) and `+108..+115`
+  (`float64` line `fid_start`) are now **[CONFIRMED]**; only the trailing
+  8 bytes (`+116..+123`, always `float64 +1e32`) have still never been
+  observed populated. (The fields around it are also explained: previous
+  line's type, flight and version, §2.1.)
 - Reserved/administrative blobs with out-of-range line numbers and a
   constant `4670802` in place of a valid type code (§6.4) — the
   constant itself is now explained (it is the object's own `"REG\0"`/

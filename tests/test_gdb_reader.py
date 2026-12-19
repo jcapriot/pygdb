@@ -215,6 +215,31 @@ def test_channel_table_rejects_a_leftover_record_with_zero_array_width(tmp_path)
     assert "Easting" in names
 
 
+def test_channel_table_rejects_leftover_ole2_record_with_zero_display_width(tmp_path):
+    """
+    Regression test for a real GSQ finding (DB_Mag_1210.gdb, DB_Rad_1250.gdb,
+    DB_451.gdb): unused channel slots holding leftover 128-byte Windows OLE2
+    directory entries (UTF-16LE "views"/"data", so byte +8 is 'v'/'d' followed
+    by NUL) can pass dtype, format, and array_width >= 1 checks while having
+    display width (+94) == 0.
+    """
+    data = bytearray(build_gdb_bytes(SIMPLE_CHANNELS, SIMPLE_LINES))
+    first = 256  # channel_table_start in build_gdb_bytes
+    ole2 = bytearray(128)
+    ole2[8:18] = "views".encode("utf-16-le")
+    struct.pack_into("<h", ole2, 84, 8)  # GS_LONG64
+    struct.pack_into("<h", ole2, 92, 0)  # NORMAL
+    struct.pack_into("<h", ole2, 94, 0)  # display width 0 (not a real channel)
+    struct.pack_into("<h", ole2, 118, 12122)  # garbage positive width
+    data[first : first + 128] = ole2
+    path = tmp_path / "leftover_ole2.gdb"
+    path.write_bytes(bytes(data))
+
+    names = {c.name for c in read_channels(str(path))}
+    assert "v" not in names
+    assert "Easting" in names
+
+
 # -- line table -----------------------------------------------------------------
 
 
@@ -226,6 +251,33 @@ def test_read_lines_happy_path(tmp_path):
     assert [l.name for l in lines] == ["L100", "L200"]
     assert [l.index for l in lines] == [0, 1]
     assert all(l.category_name == "NORMAL" for l in lines)
+
+
+def test_read_lines_decodes_bearing_and_fid_start(tmp_path):
+    """
+    True offsets +104..+107 (float32 bearing, deg CW from grid North) and
+    +108..+115 (float64 fid_start) decode on populated lines and return None
+    when holding their unset sentinels (-1e32 and -9e31).
+    """
+    chans = [helpers.ChannelSpec("mag", dtype_code=5)]
+    lines_spec = [
+        helpers.LineSpec("L10", data={"mag": [1.0, 2.0]}),
+        helpers.LineSpec("L20", data={"mag": [3.0, 4.0]}),
+    ]
+    populated = struct.pack("<fdd", 314.9864, 974141.0, 1.0e32)
+    raw = helpers.build_real_layout_gdb_bytes(
+        chans,
+        lines_spec,
+        line_blocks={"L10": populated},
+    )
+    path = tmp_path / "line_meta.gdb"
+    path.write_bytes(raw)
+
+    lines = {ln.name: ln for ln in read_lines(str(path))}
+    assert lines["L10"].bearing == pytest.approx(314.9864, rel=1e-6)
+    assert lines["L10"].fid_start == pytest.approx(974141.0, abs=0.0)
+    assert lines["L20"].bearing is None
+    assert lines["L20"].fid_start is None
 
 
 def test_read_lines_no_line_table_warns_and_returns_empty(tmp_path):

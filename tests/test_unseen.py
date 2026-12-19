@@ -17,6 +17,7 @@ from helpers import (
     ChannelSpec,
     LineSpec,
     build_real_layout_gdb_bytes,
+    pack_channel_record,
     pack_user_record,
 )
 
@@ -264,16 +265,50 @@ def test_freed_user_slot_is_not_a_second_user(tmp_path):
     assert _notices(lambda: _open(path)) == []
 
 
+def test_stranded_channel_record_in_user_table_is_not_a_second_user(tmp_path):
+    """Regression: resized GSQ database DB_AGG_1164.gdb leaves old channel
+    records (e.g. EASTING, dtype=5 at +84, +108=1.0, +116=5, +118=1, +124=0)
+    in unused user-table slots without bit 0x10000 set."""
+    users = [
+        pack_user_record("SUPER"),
+        pack_channel_record("EASTING", dtype_code=5),
+    ]
+    path = _write(tmp_path, user_records=users)
+    assert _notices(lambda: _open(path)) == []
+
+
 def test_line_type(tmp_path):
     path = _write(tmp_path, line_types={"L10": 1})
     (msg,) = _notices(lambda: _open(path))
     assert "(line type)" in msg and "'L10': type 1" in msg
 
 
+@pytest.mark.parametrize("line_type", [3, 5])
+def test_special_and_trend_line_types_do_not_warn(tmp_path, line_type):
+    """DB_LINE_TYPE_SPECIAL (3, 'S') and DB_LINE_TYPE_TREND (5, 'P') are now
+    confirmed in real GSQ files (DB_804.gdb, DB_1302.gdb)."""
+    path = _write(tmp_path, line_types={"L10": line_type})
+    assert _notices(lambda: _open(path)) == []
+
+
 def test_line_block(tmp_path):
     path = _write(tmp_path, line_blocks={"L10": bytes(20)})
     (msg,) = _notices(lambda: _open(path))
     assert "(line record +104..+123)" in msg and "0" * 40 in msg
+
+
+def test_line_bearing_and_fid_start_do_not_warn(tmp_path):
+    """Populated true +104 (float32 bearing) and +108 (float64 fid_start) with
+    the usual unset +116..+123 (+1e32) are confirmed and should not warn,
+    while a non-default +116..+123 still warns."""
+    known = struct.pack("<fdd", 314.9864, 974141.0, 1.0e32)
+    path = _write(tmp_path, line_blocks={"L10": known})
+    assert _notices(lambda: _open(path)) == []
+
+    unknown_tail = struct.pack("<fdd", 314.9864, 974141.0, 42.0)
+    path2 = _write(tmp_path, line_blocks={"L10": unknown_tail})
+    (msg,) = _notices(lambda: _open(path2))
+    assert "(line record +104..+123)" in msg
 
 
 def test_projection_method_with_registry_text(tmp_path):
@@ -394,6 +429,17 @@ def test_compressed_blob_fiducial_pair_that_does_not_decode(tmp_path):
     (finding,) = unseen._find_blobs(path, [blob])
     assert finding.feature == "compressed blob fiducial pair"
     assert "blob 7: pair doesn't decode" in finding.evidence
+
+
+def test_compressed_blob_rdummy_fiducial_pair_does_not_warn(tmp_path):
+    """Real compressed blobs (GSQ DB_Mag_1299.gdb) can carry (-1e32, -1e32)
+    rDUMMY fiducial pairs at +32..+47 and decode normally."""
+    raw = bytearray(64)
+    struct.pack_into("<dd", raw, 32, RDUMMY, RDUMMY)
+    blob_path = tmp_path / "rdummy_blob.gdb"
+    blob_path.write_bytes(bytes(raw))
+    blob = _header(offset=0, reserved_200=202, fid_start=None, fid_increment=None)
+    assert unseen._find_blobs(str(blob_path), [blob]) == []
 
 
 @pytest.mark.parametrize("increment", [1.0, 0.125, 0.1])
