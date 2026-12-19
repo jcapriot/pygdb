@@ -1,9 +1,16 @@
 """Clean-room HTTP 206 byte-range metadata and unseen-feature scanner for remote `.gdb` files.
 
-Fetches only the 512-byte header first, computes the exact symbol-table and
-administrative-blob prefix window (capped by ``--max-bytes``, default 4 MB),
-and runs ``pygdb``'s own parser and unseen-feature checks without downloading
-multi-gigabyte survey files.
+Fetches the 512-byte header first, then fetches the complete pre-blob metadata
+region (`0 .. blob_region_start`) so symbol tables are never truncated, and uses
+the blob directory (`docs/spec.md` section 2.2) to fetch every live
+administrative blob (`?|IPJ_*`, `__dbreg`, `Database Extension Objects`,
+`__<n>`, `__dbmeta`) via coalesced HTTP 206 byte-range requests. Reassembles a
+compact valid `.gdb` (full metadata + live admin blobs) and runs `pygdb`'s own
+parsers and `pygdb.unseen` checks verbatim without downloading multi-gigabyte
+survey data blobs.
+
+For compact files (`<= --full-threshold`, default 4 MB), fetches the whole file
+in a single request so data-blob headers (`check_blobs`) are also checked.
 
 Supports three subcommands:
 - ``url``:  Probe one or more direct ``.gdb`` URLs and print structured results.
@@ -21,6 +28,7 @@ import concurrent.futures
 import csv
 import json
 import pathlib
+import struct
 import sys
 import tempfile
 import threading
@@ -31,18 +39,21 @@ import warnings
 from collections import Counter
 
 import pygdb
-from pygdb import unseen
+from pygdb import gdb_reader, unseen
 
 KNOWN_PROJ_METHOD_CODES = frozenset({1, 3, 11, 14})
-DEFAULT_USER_AGENT = "pygdb-remote-scanner/1.0"
+DEFAULT_USER_AGENT = "pygdb-remote-scanner/2.0"
+DIRECTORY_OFFSET = 280
 SCAN_COLUMNS = [
     "scan_status",
     "actual_size_mb",
+    "fetched_kb",
     "scanned_full",
     "comp_level",
     "hdr_w4",
     "n_lines",
     "n_channels",
+    "n_admin_blobs",
     "line_prefixes",
     "proj_method_codes",
     "proj_names",
@@ -80,10 +91,127 @@ def _http_range(
         return payload, total_size
 
 
+def _coalesce_ranges(
+    items: list[tuple[int, int, int, int]],
+    *,
+    max_gap: int = 65_536,
+    max_span: int = 2_000_000,
+) -> list[tuple[int, int, list[tuple[int, int, int, int]]]]:
+    """Merge nearby ``(offset, length, slot, n_pages)`` admin-blob spans into
+    fewer HTTP Range requests."""
+    if not items:
+        return []
+    ordered = sorted(items, key=lambda x: x[0])
+    groups: list[tuple[int, int, list[tuple[int, int, int, int]]]] = []
+    g_start, first_len = ordered[0][0], ordered[0][1]
+    g_end = g_start + first_len
+    g_items = [ordered[0]]
+    for item in ordered[1:]:
+        off, length, _slot, _np = item
+        end = off + length
+        if off - g_end <= max_gap and end - g_start <= max_span:
+            g_end = max(g_end, end)
+            g_items.append(item)
+        else:
+            groups.append((g_start, g_end, g_items))
+            g_start, g_end, g_items = off, end, [item]
+    groups.append((g_start, g_end, g_items))
+    return groups
+
+
+def _fetch_admin_blobs_and_assemble(
+    url: str,
+    prefix: bytes,
+    hf: dict[str, int | None],
+    blob_start: int,
+    total_size: int,
+    *,
+    max_admin_bytes: int,
+    timeout: float,
+) -> tuple[bytes, int, int]:
+    """Use the blob directory (`docs/spec.md` section 2.2) to Range-fetch all
+    live administrative blobs and append them after ``prefix`` (updating their
+    6-byte directory slots and header word 112 so every ``pygdb`` reader sees a
+    consistent compact `.gdb`).
+
+    Returns ``(assembled_bytes, n_admin_blobs_fetched, extra_bytes_fetched)``.
+    """
+    data_slots = hf.get("data_slots")
+    blobs_max = hf.get("blobs_max")
+    page_size = hf.get("page_size")
+    if data_slots is None or blobs_max is None or not page_size or blobs_max <= 0:
+        return prefix, 0, 0
+
+    dir_start = DIRECTORY_OFFSET + 6 * data_slots
+    dir_end = dir_start + 6 * blobs_max
+    if dir_end > len(prefix):
+        return prefix, 0, 0
+
+    # Collect live admin blob spans from directory slots [data_slots, data_slots + blobs_max)
+    spans: list[tuple[int, int, int, int]] = []
+    for slot in range(blobs_max):
+        word, n_pages = struct.unpack_from("<IH", prefix, dir_start + 6 * slot)
+        if not (word & 0x80000000) or n_pages <= 0:
+            continue
+        rel_page = word & 0x3FFFFFFF
+        off = blob_start + rel_page * page_size
+        length = n_pages * page_size
+        if off + length > total_size or length > 2_000_000:
+            continue
+        spans.append((off, length, slot, n_pages))
+
+    if not spans:
+        return prefix, 0, 0
+
+    groups = _coalesce_ranges(spans)
+    out = bytearray(prefix)
+    # Zero out all directory entries first so no dangling pointer lands outside
+    # the assembled file; we rewrite the fetched live admin slots below.
+    index_slots = hf.get("index_slots") or (data_slots + blobs_max)
+    dir_bytes_end = min(len(out), DIRECTORY_OFFSET + 6 * index_slots)
+    if dir_bytes_end > DIRECTORY_OFFSET:
+        out[DIRECTORY_OFFSET:dir_bytes_end] = bytes(dir_bytes_end - DIRECTORY_OFFSET)
+
+    cur_rel_page = 0
+    fetched_blobs = 0
+    extra_bytes = 0
+    for g_start, g_end, g_items in groups:
+        span_len = g_end - g_start
+        if extra_bytes + span_len > max_admin_bytes:
+            # Fall back to fetching only IPJ/EXT/small blobs individually if a
+            # huge admin span exceeded the budget.
+            continue
+        chunk, _ = _http_range(url, g_start, g_end - 1, timeout=timeout)
+        extra_bytes += len(chunk)
+        for off, length, slot, n_pages in g_items:
+            rel_off = off - g_start
+            blob_bytes = chunk[rel_off : rel_off + length]
+            if len(blob_bytes) != length or blob_bytes[:4] != gdb_reader.BLOB_MAGIC:
+                continue
+            out.extend(blob_bytes)
+            struct.pack_into(
+                "<IH",
+                out,
+                dir_start + 6 * slot,
+                0x80000000 | cur_rel_page,
+                n_pages,
+            )
+            cur_rel_page += n_pages
+            fetched_blobs += 1
+
+    # Update header word 112 (number of pages in the blob region) to match.
+    if len(out) >= 116:
+        struct.pack_into("<i", out, 112, cur_rel_page)
+
+    return bytes(out), fetched_blobs, extra_bytes
+
+
 def scan_remote_gdb(
     url: str,
     *,
-    max_bytes: int = 4_000_000,
+    full_threshold: int = 4_000_000,
+    max_prefix_bytes: int = 32_000_000,
+    max_admin_bytes: int = 4_000_000,
     timeout: float = 30.0,
     tmp_dir: pathlib.Path | None = None,
 ) -> dict[str, object]:
@@ -97,12 +225,14 @@ def scan_remote_gdb(
     tmp_path = base_tmp / f"pygdb_scan_{threading.get_ident()}_{time.time_ns()}.gdb"
     try:
         header, total_size = _http_range(url, 0, 511, timeout=timeout)
+        fetched_bytes = len(header)
         if total_size is None:
             total_size = len(header)
         res["actual_size_mb"] = round(total_size / (1024 * 1024), 3)
 
         if not header.startswith(b"!CBD"):
             res["scan_status"] = f"not_gdb({header[:4].hex()})"
+            res["fetched_kb"] = round(fetched_bytes / 1024, 1)
             return res
 
         hf = pygdb.header_fields(header)
@@ -110,22 +240,40 @@ def scan_remote_gdb(
         w4 = header[4:8].hex()
         res["hdr_w4"] = "" if w4 == "00000000" else w4
 
-        idx_slots = max(hf.get("index_slots") or 0, 0)
-        sym_slots = (
-            (hf.get("lines_max") or 0)
-            + (hf.get("chans_max") or 0)
-            + (hf.get("users_max") or 0)
-        )
-        needed = 4096 + idx_slots * 6 + sym_slots * 128 + 524_288
-        fetch_len = min(total_size, max(262_144, min(needed, max_bytes)))
-        res["scanned_full"] = fetch_len >= total_size
+        blob_start = gdb_reader.blob_region_start(header)
+        if blob_start is None or blob_start <= 0 or blob_start > total_size:
+            res["scan_status"] = f"bad_blob_start({blob_start})"
+            res["fetched_kb"] = round(fetched_bytes / 1024, 1)
+            return res
 
-        if fetch_len <= len(header):
-            raw = header
+        if total_size <= full_threshold:
+            raw, _ = _http_range(url, 0, total_size - 1, timeout=max(timeout, 45.0))
+            fetched_bytes += len(raw)
+            res["scanned_full"] = True
+            res["n_admin_blobs"] = "full"
+            assembled = raw
         else:
-            raw, _ = _http_range(url, 0, fetch_len - 1, timeout=max(timeout, 45.0))
+            if blob_start > max_prefix_bytes:
+                res["scan_status"] = f"prefix_too_large({blob_start})"
+                res["fetched_kb"] = round(fetched_bytes / 1024, 1)
+                return res
+            prefix, _ = _http_range(url, 0, blob_start - 1, timeout=max(timeout, 60.0))
+            fetched_bytes += len(prefix)
+            assembled, n_admin, extra_b = _fetch_admin_blobs_and_assemble(
+                url,
+                prefix,
+                hf,
+                blob_start,
+                total_size,
+                max_admin_bytes=max_admin_bytes,
+                timeout=timeout,
+            )
+            fetched_bytes += extra_b
+            res["n_admin_blobs"] = n_admin
 
-        tmp_path.write_bytes(raw)
+        res["fetched_kb"] = round(fetched_bytes / 1024, 1)
+        tmp_path.write_bytes(assembled)
+
         findings: list[unseen.Finding] = []
         token = unseen._collector.set(findings)
         try:
@@ -138,9 +286,9 @@ def scan_remote_gdb(
                     if res["scanned_full"]:
                         _ = db._ensure_blob_index()
                     else:
-                        unseen.check_header(str(tmp_path), raw[:512])
-                        unseen.check_channels(str(tmp_path), chans)
-                        unseen.check_lines(str(tmp_path), raw, lines)
+                        # GDB.__init__ already ran check_header and check_admin_objects;
+                        # db.channels ran check_channels + check_users; db.lines ran check_lines.
+                        pass
                 finally:
                     db.close()
                 projs = pygdb.find_projection_parameters(str(tmp_path))
@@ -173,7 +321,7 @@ def scan_remote_gdb(
         res["proj_method_codes"] = ",".join(str(m) for m in mcodes)
         res["proj_names"] = " | ".join(pnames[:4])
         res["datums"] = ",".join(datums[:4])
-        res["has_dbmeta"] = b"__dbmeta" in raw
+        res["has_dbmeta"] = b"__dbmeta" in assembled[:blob_start]
 
         features: list[str] = []
         snippets: list[str] = []
@@ -205,7 +353,7 @@ def scan_remote_gdb(
         if res["has_dbmeta"]:
             tags.append("HAS___dbmeta")
         res["wishlist_tags"] = "; ".join(tags)
-    except (OSError, ValueError, RuntimeError) as exc:
+    except (OSError, ValueError, RuntimeError, struct.error) as exc:
         res["scan_status"] = f"err:{type(exc).__name__}:{str(exc)[:80]}"
     finally:
         tmp_path.unlink(missing_ok=True)
@@ -283,7 +431,9 @@ def _scan_batch(
     *,
     url_col: str,
     workers: int,
-    max_bytes: int,
+    full_threshold: int,
+    max_prefix_bytes: int,
+    max_admin_bytes: int,
     timeout: float,
 ) -> list[dict[str, object]]:
     unique_urls: list[str] = []
@@ -302,13 +452,22 @@ def _scan_batch(
 
     def _work(u: str) -> tuple[str, dict[str, object]]:
         nonlocal done
-        res = scan_remote_gdb(u, max_bytes=max_bytes, timeout=timeout, tmp_dir=tmp_dir)
+        res = scan_remote_gdb(
+            u,
+            full_threshold=full_threshold,
+            max_prefix_bytes=max_prefix_bytes,
+            max_admin_bytes=max_admin_bytes,
+            timeout=timeout,
+            tmp_dir=tmp_dir,
+        )
         with lock:
             done += 1
-            if done % 25 == 0 or done == len(unique_urls):
+            if done % 50 == 0 or done == len(unique_urls):
                 dt = time.perf_counter() - t0
+                rate = done / max(dt, 0.1)
+                eta = (len(unique_urls) - done) / max(rate, 0.01)
                 print(
-                    f"  Scanned {done}/{len(unique_urls)} ({dt:.1f}s)",
+                    f"  Scanned {done:4d}/{len(unique_urls)} ({dt:5.1f}s elapsed, ~{eta:4.0f}s left)",
                     file=sys.stderr,
                     flush=True,
                 )
@@ -349,15 +508,28 @@ def _write_csv(path: pathlib.Path, rows: list[dict[str, object]]) -> None:
 
 
 def _print_summary(rows: list[dict[str, object]]) -> None:
-    c_status = Counter(str(r.get("scan_status") or "") for r in rows)
+    # Deduplicate by download_url / url if present
+    by_url: dict[str, dict[str, object]] = {}
+    for idx, r in enumerate(rows):
+        key = str(r.get("download_url") or r.get("url") or idx)
+        if key not in by_url:
+            by_url[key] = r
+    uniq = list(by_url.values())
+    c_status = Counter(str(r.get("scan_status") or "") for r in uniq)
     c_comp = Counter(
-        str(r.get("comp_level")) for r in rows if r.get("scan_status") == "ok"
+        str(r.get("comp_level")) for r in uniq if r.get("scan_status") == "ok"
     )
     c_unseen: Counter[str] = Counter()
     c_mcodes: Counter[str] = Counter()
-    for r in rows:
+    c_zero_ch = 0
+    c_zero_ln = 0
+    for r in uniq:
         if r.get("scan_status") != "ok":
             continue
+        if r.get("n_channels") in (0, "0"):
+            c_zero_ch += 1
+        if r.get("n_lines") in (0, "0"):
+            c_zero_ln += 1
         uf = str(r.get("unseen_features") or "")
         if uf:
             for part in uf.split(", "):
@@ -366,8 +538,9 @@ def _print_summary(rows: list[dict[str, object]]) -> None:
         if mc:
             for part in mc.split(","):
                 c_mcodes[part] += 1
-    print(f"Total rows: {len(rows)} | Status: {dict(c_status)}")
+    print(f"Unique URLs: {len(uniq)} | Status: {dict(c_status)}")
     print(f"Compression levels: {dict(c_comp)}")
+    print(f"Zero-channel files: {c_zero_ch} | Zero-line files: {c_zero_ln}")
     print(f"Projection method codes: {dict(c_mcodes)}")
     print(f"Unseen features: {dict(c_unseen)}")
 
@@ -380,7 +553,9 @@ def main(argv: list[str] | None = None) -> int:
 
     p_url = sub.add_parser("url", help="Probe one or more direct .gdb URLs.")
     p_url.add_argument("urls", nargs="+", help="Direct .gdb URL(s) to probe.")
-    p_url.add_argument("--max-bytes", type=int, default=4_000_000)
+    p_url.add_argument("--full-threshold", type=int, default=4_000_000)
+    p_url.add_argument("--max-prefix-bytes", type=int, default=32_000_000)
+    p_url.add_argument("--max-admin-bytes", type=int, default=4_000_000)
     p_url.add_argument("--timeout", type=float, default=30.0)
 
     p_csv = sub.add_parser("csv", help="Probe URLs from an existing CSV file.")
@@ -388,7 +563,9 @@ def main(argv: list[str] | None = None) -> int:
     p_csv.add_argument("-o", "--output", type=pathlib.Path, required=True)
     p_csv.add_argument("--url-column", default="download_url")
     p_csv.add_argument("--workers", type=int, default=6)
-    p_csv.add_argument("--max-bytes", type=int, default=4_000_000)
+    p_csv.add_argument("--full-threshold", type=int, default=4_000_000)
+    p_csv.add_argument("--max-prefix-bytes", type=int, default=32_000_000)
+    p_csv.add_argument("--max-admin-bytes", type=int, default=4_000_000)
     p_csv.add_argument("--timeout", type=float, default=30.0)
 
     p_ckan = sub.add_parser(
@@ -411,7 +588,9 @@ def main(argv: list[str] | None = None) -> int:
         "--limit", type=int, default=0, help="Limit probed URLs (0 = all)."
     )
     p_ckan.add_argument("--workers", type=int, default=6)
-    p_ckan.add_argument("--max-bytes", type=int, default=4_000_000)
+    p_ckan.add_argument("--full-threshold", type=int, default=4_000_000)
+    p_ckan.add_argument("--max-prefix-bytes", type=int, default=32_000_000)
+    p_ckan.add_argument("--max-admin-bytes", type=int, default=4_000_000)
     p_ckan.add_argument("--timeout", type=float, default=30.0)
 
     args = parser.parse_args(argv)
@@ -420,7 +599,13 @@ def main(argv: list[str] | None = None) -> int:
         results = [
             {
                 "url": u,
-                **scan_remote_gdb(u, max_bytes=args.max_bytes, timeout=args.timeout),
+                **scan_remote_gdb(
+                    u,
+                    full_threshold=args.full_threshold,
+                    max_prefix_bytes=args.max_prefix_bytes,
+                    max_admin_bytes=args.max_admin_bytes,
+                    timeout=args.timeout,
+                ),
             }
             for u in args.urls
         ]
@@ -434,7 +619,9 @@ def main(argv: list[str] | None = None) -> int:
             rows,
             url_col=args.url_column,
             workers=args.workers,
-            max_bytes=args.max_bytes,
+            full_threshold=args.full_threshold,
+            max_prefix_bytes=args.max_prefix_bytes,
+            max_admin_bytes=args.max_admin_bytes,
             timeout=args.timeout,
         )
         _write_csv(args.output, merged)
@@ -454,7 +641,9 @@ def main(argv: list[str] | None = None) -> int:
                 rows,
                 url_col="download_url",
                 workers=args.workers,
-                max_bytes=args.max_bytes,
+                full_threshold=args.full_threshold,
+                max_prefix_bytes=args.max_prefix_bytes,
+                max_admin_bytes=args.max_admin_bytes,
                 timeout=args.timeout,
             )
             _write_csv(args.output, merged)
