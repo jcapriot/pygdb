@@ -1905,6 +1905,76 @@ Working code: none. Investigation only, same disposition as section
 6.2c -- kept out of `pygdb/gdb_reader.py` pending a decision on whether
 to build a real `LineRecord` field reader on this.
 
+### 6.3c Line record: bearing, start fiducial, types 3 and 5
+
+From GSQ files (log, sessions 22 and 23).
+
+- **True `+104` float32, line bearing in degrees -- [CONFIRMED]:** equals the
+  first-to-last-point azimuth on 46 of 46 set lines of `DB_Mag_1299` and 133
+  of 133 of `DB_Mag_1330`. Unset is -1e32.
+- **True `+108` float64, the line's start fiducial -- [LIKELY]:** equals the
+  blob-header fiducial start on 425 of 425 lines of `DB_1069`, the one file
+  read that sets it. Unset is -9e31.
+- **True `+96` = 3 (`TEST`) -- [CONFIRMED]** on `S11` in `DB_804`. 5
+  (`SPECIAL`) is **[CONFIRMED]** on the `P` lines of `DB_1302`.
+
+### 6.3d The superuser anchor can match a freed record -- [CONFIRMED]
+
+`DB_AGG_1164` has two `"SUPER"` records with `+84` = `0x10000` ahead of the
+real one (`0x20000`), at 101436 and 167228 against 170300. The later of the
+two implies a channel table 24 slots early that begins on a line name.
+`find_channel_table` now prefers a `0x20000` record.
+
+### 6.3e Plain-blob fiducial pair, non-unit increment -- [CONFIRMED]
+
+`DB_451`, 38 of 38 lines: start equals the first `fid` value and increment
+equals `fid[1] - fid[0]` exactly (0.32999999999992724). Stored values step by
+1/3 on average, so the pair does not reproduce later rows. Compressed blobs
+may hold -1e32 in both fields with rows present (`DB_804`, `DB_Mag_1299`).
+
+### 6.3f A second resized database, grown by channels -- [LIKELY]
+
+`DB_804`: `chans_max` 30, `lines_max` 5000, but class-100 blobs sit from
+index 125000 (= 25 x 5000) inside the data range, as after a `chans_max` of
+25. The walk skips 191 all-zero pages and header word 116 reads 191; a
+further 38 pages of orphaned blobs are on neither the free list nor the
+count. Its line slot 299 has 26 non-empty plain blobs with the fiducial pair
+unset.
+
+### 6.3g Array width 0 on real channels; the compression cutoff -- [CONFIRMED]
+
+- `DB_Rad_129`: all eight channels store 0 at `+118`, with `+108` = 1.0 and
+  `+116` = 5, and own data on 180 lines; X, Y and FID decode sensibly as
+  scalars. The leftover records of section 6.2d read 0 at all three. This
+  corrects "every genuine channel has width 1 or more".
+- `DB_1152` stores 996-byte blocks plain with a 1,024-byte page in a
+  compressing file. Section 6.5g has the current bracket (1,000 to 1,003
+  bytes at that page size).
+
+### 6.3h Header word 116 with no orphaned blob -- [UNKNOWN]
+
+GSQ `Rad_1098.gdb` (148,860,928 bytes, 30 channels, 2,000 line slots): word
+116 is 5, yet every blob in the chain is on a data, registry or free-list
+slot, and the free list holds 4 of 3,000 entries. One gap of 63 all-zero
+pages at offset 930,816, after registry blob 60,003 and before data blob 30,
+is the only unreferenced space. It is not known whether the 5 pages lie in
+it. `DB_500.gdb` from the same batch follows the rule exactly (1,627 = 1,627
+with a full free list) despite 10,866 further non-blob pages, so word 116
+does not count all dead space.
+
+### 6.3i A database with no `__dbreg` -- [CONFIRMED]
+
+GSQ `DB_Rad_104146.gdb` (50 channels, 3,000 line slots, 24 channels, 2,564
+lines) has 30 blob symbols: `Line Selection`, `Display List`, `Database
+Extension Objects`, 24 `__<n>` channel registries, `ATLAS.GDB.LASTACCESSED`
+and two `GRIDGEN_BLOB_*` entries. The bytes `__dbreg`, `IPJ\0` and `_PJ_`
+do not occur in the file, although it has `easting_gda2020` and
+`northing_gda2020` channels. A database registry is therefore optional.
+
+GSQ `DB_Mag_104146.gdb` (5.2 GB, the largest file read so far) is a further
+case of whole channels freed (section 6.1c): 12,429 (line, channel) blobs in
+6 channels are off the directory.
+
 ### 6.4 Actual channel data — [CONFIRMED] column-major layout, [UNKNOWN] indexing
 
 Both real `.gdb` files turned out to store their bulk numeric data
@@ -2581,20 +2651,21 @@ all, and 1 and 2 of them respectively take one page *more* than raw. If
 the writer compressed only when it helped, those would be stored plain.
 
 **The cutoff is bracketed, not pinned.** In bytes of data, relative to the
-page size:
+page size, over 49 files with compressed blobs (the GSQ batch of session 25
+included):
 
 | Page size | Largest plain | Smallest compressed | Cutoff lies in |
 |---|---|---|---|
-| 1,024 | 972 (page - 52) | 1,032 (page + 8) | page - 52 .. page + 7 |
+| 1,024 | 1,000 (page - 24) | 1,004 (page - 20) | page - 24 .. page - 21 |
 | 32,768 | 31,664 (page - 1,104) | 32,788 (page + 20) | page - 1,104 .. page + 19 |
 
-For a rule of the form "page size plus a fixed offset" both files must
-agree, which leaves an offset of -52 to +7 bytes (the 1,024-byte file gives
-the tight bounds). For a fraction of the page it leaves 96.6% to 100.06%.
-`page_size - 48` (the last size that fits one page with its 48-byte
-header) and `page_size` are both inside, 4 bytes from the lower bound for
-the first, and so is everything in between or just above. No blob in the
-corpus tells them apart.
+The 1,000-byte plain blobs are in `DB_1072_N_rad`, `DB_Rad_1076` and
+`DB_Rad_1286`; the 1,004-byte compressed one in `DB_Mag_1210`, with 1,008 in
+`DB_Mag_334`, `DB_Rad_1076` and `DB_Rad_1286`. No blob at the 1,024-byte
+page size, live or freed, is on the wrong side. With the 48-byte plain
+header a 1,000-byte blob needs two pages, so the rule is not "fits in one
+page", as first written above (`page_size - 48` = 976 is now ruled out as
+the cutoff). A fixed offset of -24 to -21 bytes satisfies both page sizes.
 
 **What this explains in section 6.5f.** Ten of the files that declare
 compression with no compressed data (`1210_Sep_18..21_2024_SMW`,

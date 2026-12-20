@@ -336,7 +336,8 @@ class ChannelRecord:
             have dtype either a known GS_* code (0-13) or a small
             negative string width, a format code in the known
             DB_CHAN_FORMAT_* range (0-6), and an array width of at least
-            1 (elements per fiducial).
+            1 (elements per fiducial), and at least one of the two
+            constants every real record has (`+108` = 1.0, `+116` = 5).
 
         Notes
         -----
@@ -345,13 +346,23 @@ class ChannelRecord:
         `DB_Mag_1213`, `DB_Mag_1212`) hold clean names -- fill-pattern
         names, projection-catalog names, second copies of real channel
         names -- with dtype 0 and array width 0 (or garbage), and own no
-        data blob at all. Every genuine channel in the corpus has width
-        1 or more (docs/provenance/notes.md section 6.2d).
+        data blob at all (docs/provenance/notes.md section 6.2d). Some
+        genuine records also store 0; `_parse_channel_record` reads those
+        as 1.
+
+        Leftover text can pass all three: `DB_451` (GSQ) holds six such
+        records, widths 18,208 to 30,066, with both constants wrong. Only
+        both being wrong rejects a record, so a real channel that differs
+        in one of them is still read (and raises an unseen-feature notice).
         """
         dtype_ok = self.dtype_code in GS_TYPE_NAMES or -256 <= self.dtype_code < 0
         format_ok = self.format_code in DB_CHAN_FORMAT_NAMES
         width_ok = self.array_width >= 1
-        return dtype_ok and format_ok and width_ok
+        constants_ok = len(self.raw) < 118 or (
+            struct.unpack_from("<d", self.raw, 108)[0] == 1.0
+            or struct.unpack_from("<h", self.raw, 116)[0] == 5
+        )
+        return dtype_ok and format_ok and width_ok and constants_ok
 
 
 def _read_name(raw: bytes, offset: int, max_len: int = 64):
@@ -517,6 +528,14 @@ def _parse_channel_record(data: bytes, rec_start: int, index: int) -> ChannelRec
     array_basetype_code = struct.unpack_from("<h", raw, 86)[0]
     format_code = struct.unpack_from("<h", raw, 92)[0]
     array_width = struct.unpack_from("<h", raw, 118)[0]
+    # An older writer leaves the width 0 on scalar channels (`DB_Rad_129`).
+    # Leftover records that read 0 there have neither constant set.
+    if (
+        array_width == 0
+        and struct.unpack_from("<d", raw, 108)[0] == 1.0
+        and struct.unpack_from("<h", raw, 116)[0] == 5
+    ):
+        array_width = 1
     return ChannelRecord(
         index=index,
         offset=rec_start,
@@ -528,6 +547,9 @@ def _parse_channel_record(data: bytes, rec_start: int, index: int) -> ChannelRec
         array_basetype_code=array_basetype_code,
         name_is_clean=is_clean,
     )
+
+
+_SUPERUSER_CATEGORY = (0x20000).to_bytes(4, "little")
 
 
 def find_channel_table(data: bytes, search_window=(0, None)) -> int:
@@ -586,9 +608,17 @@ def find_channel_table(data: bytes, search_window=(0, None)) -> int:
     generic 128-byte-periodicity scan that landed on the identical
     answer once cross-checked.)
 
-    Every occurrence of "SUPER"/"super" is tried and the first one
-    whose implied table start decodes a *clean* (NUL-terminated,
-    printable) channel name is used.
+    Every occurrence of "SUPER"/"super" is tried. One is a candidate if
+    its implied table start decodes a *clean* (NUL-terminated,
+    printable) channel name. The first candidate whose own record has
+    the superuser category `0x20000` (at `+84`, as on every real user
+    record seen) is used, else the first candidate.
+
+    The category test matters: `DB_AGG_1164` (GSQ) holds a leftover
+    `"SUPER"` record, category `0x10000` (a free slot), in unused
+    line-table capacity 24 slots before the real one. Line names there
+    decode as clean channel names, so taking the first candidate found
+    no channels and shifted the line table by 24 slots.
     """
     lo, hi = search_window
     if hi is None:
@@ -596,12 +626,15 @@ def find_channel_table(data: bytes, search_window=(0, None)) -> int:
     chans_max = header_fields(data)["chans_max"]
 
     start = lo
+    fallback = None
     while True:
         idx_upper = data.find(b"SUPER", start, hi)
         idx_lower = data.find(b"super", start, hi)
         candidates = [i for i in (idx_upper, idx_lower) if i != -1]
         super_idx = min(candidates) if candidates else -1
         if super_idx == -1:
+            if fallback is not None:
+                return fallback
             raise ValueError(
                 "could not find a 'SUPER' user record that implies a valid "
                 "channel table in the search window; try widening `search_window`"
@@ -613,7 +646,11 @@ def find_channel_table(data: bytes, search_window=(0, None)) -> int:
             if len(raw) == SYMBOL_RECORD_SIZE:
                 name, is_clean = _read_name(raw, 8)
                 if is_clean and name:
-                    return table_start
+                    category = data[super_rec_start + 84 : super_rec_start + 88]
+                    if category == _SUPERUSER_CATEGORY:
+                        return table_start
+                    if fallback is None:
+                        fallback = table_start
         start = super_idx + 1
 
 
@@ -1132,6 +1169,7 @@ _BLOB_CLASS_COMPRESSED = 202
 # fiducial increment, row count, GS type code); the compressed header's
 # two extra int32 size fields at +24/+28 put them 8 bytes later.
 _FIDUCIAL_OFFSET = {_BLOB_CLASS_PLAIN: 24, _BLOB_CLASS_COMPRESSED: 32}
+_UNSET_FIDUCIAL_PAIR = struct.pack("<dd", -1.0e32, -1.0e32)
 
 
 @dataclass
@@ -1175,6 +1213,9 @@ class BlobHeader:
         The fiducial step from one row to the next: the float64 right
         after `fid_start`. Same ratings; `None` with `fid_start`, or
         when it isn't a positive, finite number.
+    fid_unset : bool
+        True when both fields hold the `-1e32` dummy, seen in empty plain
+        blobs and in some non-empty compressed ones.
 
     Notes
     -----
@@ -1206,6 +1247,7 @@ class BlobHeader:
     gs_type_code: int
     fid_start: float | None = None
     fid_increment: float | None = None
+    fid_unset: bool = False
 
     def line_channel(self, chans_max: int):
         """
@@ -1260,6 +1302,10 @@ def _parse_blob_header(raw: bytes, offset: int) -> BlobHeader | None:
         gs_type_code=gs_type_code,
         fid_start=fid_start,
         fid_increment=fid_increment,
+        fid_unset=(
+            reserved_200 in _FIDUCIAL_OFFSET
+            and raw[_FIDUCIAL_OFFSET[reserved_200] :][:16] == _UNSET_FIDUCIAL_PAIR
+        ),
     )
 
 

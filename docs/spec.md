@@ -96,7 +96,7 @@ from the start of the file.
 | 104 | int32 | `index_size` — the size in bytes of everything up to the end of the symbol tables (vendor `DB_INFO_INDEX_SIZE`) | **[CONFIRMED]** | Exactly `channel_table_start + (chans_max + users_max) × 128 + 8` in 23 of 23 files; the blob region then starts at the next page boundary (offset 108). (It was earlier read as *close to but not exactly on* the end of the symbol tables: the missing piece is the 8 trailing bytes.) |
 | 108 | int32 | `blob_start_page` — the **page number** where the blob/data region begins | **[CONFIRMED]** | Multiply by `page_size` (offset 100) to get the absolute byte offset of the very first blob header. Verified exactly on 16+ real files across every compression mode (§6.3). |
 | 112 | int32 | Number of pages in the blob region | **[CONFIRMED]** | Equals `file_size / page_size − blob_start_page` in 23 of 23 files (also the sum of every blob's `n_pages`, where checked). |
-| 116 | int32 | **Lost pages**: the page count of orphaned blobs (referenced by no data or registry slot) that the free list (§2.2) could not hold | **[CONFIRMED]** arithmetic | Exact on every file examined except one resized database (§2.2), 48 of 49 (the 23 below plus 26 added in Session 12, including two more non-zero cases, each predicted from the free list: `long_valley_ed.gdb` 1,148 and `Brunt_mag_2017.gdb` 354): 0 wherever the free list holds every orphan; 26,966 and 26 in the two files whose free list is full, equal to the pages of the orphans left out. Matches the vendor's name `DB_INFO_LOST_SIZE`. (A first test compared it with *all* orphaned pages, including listed ones, and wrongly ruled it out.) |
+| 116 | int32 | **Lost pages**: the page count of orphaned blobs (referenced by no data or registry slot) that the free list (§2.2) could not hold | **[CONFIRMED]** arithmetic | One unexplained exception: GSQ `Rad_1098.gdb` reads 5 with no orphaned blob (its free list has room; the blob region has one gap of 63 empty pages). Otherwise exact on every file examined except resized databases (§2.2), 48 of 49 (the 23 below plus 26 added in Session 12, including two more non-zero cases, each predicted from the free list: `long_valley_ed.gdb` 1,148 and `Brunt_mag_2017.gdb` 354): 0 wherever the free list holds every orphan; 26,966 and 26 in the two files whose free list is full, equal to the pages of the orphans left out. Matches the vendor's name `DB_INFO_LOST_SIZE`. (A first test compared it with *all* orphaned pages, including listed ones, and wrongly ruled it out.) |
 | 120 | int32 | `comp_level` — compression mode: `0`=`DB_COMP_NONE`, `1`=`DB_COMP_SPEED`, `2`=`DB_COMP_SIZE` | **[CONFIRMED]** | All three values directly observed in real files; see §7 for what each actually means on disk (and its real, honestly-documented exceptions). |
 | 84, 88, 92, 96 | int32 (each) | Capacities of the blob, line, channel and user symbol tables, **in the vendor's `DB_SYMB_*` order** (`BLOB=0, LINE=1, CHAN=2, USER=3`) | **[CONFIRMED]** | 92 == `chans_max`, 96 == `users_max`, 88 == `lines_max`, 84 == `blobs_max` in 23 of 23 files. |
 | 72, 76, 80, 64 | int32 (each) | Running totals of those capacities: blobs, + lines, + channels, + users (= **total symbol slots**) | **[CONFIRMED]** | Exact cumulative sums in 23 of 23 files. |
@@ -169,7 +169,8 @@ The owning blob is the one at `blob_index = lines_max × chans_max + k`, and
 the directory (§2.2) gives its location. The names are:
 
 - **Fixed objects** (22 of 22 files): `Line Selection`, `Display List`,
-  `Database Extension Objects` and `__dbreg`. Rarer ones: `__dbmeta`,
+  `Database Extension Objects` and `__dbreg` (absent from one file seen
+  since, GSQ `DB_Rad_104146.gdb`). Rarer ones: `__dbmeta`,
   `OE.DB_ACTIVITY_LOG` and `OE32.View`. The name decides what the blob's
   `+44` holds (**[CONFIRMED]**, every administrative blob in the corpus):
 
@@ -346,7 +347,10 @@ proof in the whole project (`provenance/notes.md` §6.2): the default super-user
 name (`"SUPER"` or, in some real files, lowercase `"super"` — both seen)
 sits at `channel_table_start + chans_max × 128`, and walking backward
 from it by `chans_max × 128` bytes lands exactly on the file's real
-first channel.
+first channel. The text can also occur earlier: one file holds freed
+records of this name (category `0x10000`) in unused line-table slots. The
+real superuser record has category `0x20000`, and the reader prefers it
+**[CONFIRMED]** (`provenance/notes.md` §6.3d).
 
 ### 3.1 Channel record layout (128 bytes)
 
@@ -371,7 +375,9 @@ genuine leftover/uninitialized binary garbage in others (several real
 (NUL-terminated printable name; `dtype`/`format` codes in known valid
 ranges) rather than assume clean padding. See `provenance/notes.md` §6.2 for the
 real false-positive case this guards against. Array width (`+118`) must
-also be at least 1. Three real GSQ files hold 16 leftover records with
+also be at least 1, except that one older file (`DB_Rad_129`) stores 0 on every real
+scalar channel, with `+108 = 1.0` and `+116 = 5` (`provenance/notes.md`
+§6.3g). Three real GSQ files hold 16 leftover records with
 clean names -- second copies of real channel names, projection-catalog
 names -- and valid dtype and format codes, but width 0 and no data
 (`provenance/notes.md` §6.2d). Leftover records also read `+108 = 0.0`
@@ -387,7 +393,7 @@ notes.md` §6.3b) resolved most of what was previously `[UNKNOWN]`.
 |---|---|---|---|
 | `+0` | int32 | **Previous line's type** — true `+96` of the previous record (§2.1): `DB_LINE_TYPE_*`, `0` = `NORMAL` on every `"L"` line, `2` = `TIE` on every `"T"` line, 5,003 of 5,003 once read against the right line; `6` = `RANDOM` on the `"D"` line of `afgrav.gdb` | **[CONFIRMED]** |
 | `+4` | int32 | **Previous line's flight number** (true `+100`) — mostly `0`; where it varies, adjacent line pairs share values; no independent ground truth | **[LIKELY]** |
-| `+8` | 20 bytes | Previous line's true `+104..+123`. Always the identical byte pattern when populated (4,985 of 5,003 real lines) — a float32 `-1e32` at `+8`, a float64 `+1e32` at `+20` (both the vendor's `rDUMMY` sentinels, §4), and a middle 8 bytes (`+12`) that decode exactly to the nearest float64 to a round `-9×10^31` — not itself a catalogued vendor dummy. Read at the true offsets of every live line (5,575 lines in 49 files, normal and group), the pattern is identical on all of them. An earlier count through this previous-line view found 18 all-zero blocks, which were not traced to specific records | **[CONFIRMED]** structure, real content never observed |
+| `+8` | 20 bytes | Previous line's true `+104..+123`, three fields: float32 at `+104`, the line **bearing** in degrees (unset `-1e32`); float64 at `+108`, the line's **start fiducial** (unset `-9×10^31`); float64 at `+116`, only seen as `+1e32` | bearing **[CONFIRMED]**, start fiducial **[LIKELY]**, last **[UNKNOWN]** (`provenance/notes.md` §6.3c) |
 | `+28` | int32 | **Previous line's version** (true `+124`) — the number after the dot in a repeat-line name: `1` for each of the 9 `.1` lines, `0` for every other line, 5,003 of 5,003 | **[CONFIRMED]** |
 | `+32` | up to 64 bytes | NUL-padded line name (note: **not** at `+8` the way channel names are — line records reserve more leading fields) | **[CONFIRMED]** |
 | `+96` | 12 bytes | Always exactly zero, 5,003 of 5,003 | **[CONFIRMED]** reserved/unused |
@@ -923,30 +929,26 @@ an 80×+ size range (9.6MB to 807MB) and 2 unrelated deliveries,
 *configured* with, not a guarantee that any particular byte was
 actually compressed with it.
 
-**A blob that fits in one page is stored plain -- [CONFIRMED] on the
-corpus; the exact byte boundary is [UNKNOWN].** In every file that
-contains compressed blobs (18 files, 27,932 blobs), no compressed blob's
-data fits in a page: the smallest decompressed size (§7.4 `+24`) is 1,032
-bytes at the 1,024-byte page size, and 32,788 at 32,768. In the 8 files
-that mix compressed and plain data blobs (1,258 non-empty plain blobs),
-every plain blob's data plus its 48-byte header fits in one page (the
-largest, 972 bytes, totals 1,020 of 1,024). The same holds for
-`DB_COMP_SPEED` and `DB_COMP_SIZE` and at both page sizes. It is a size
+**A small blob is stored plain -- [CONFIRMED] on the corpus; the exact
+byte boundary is [UNKNOWN].** In files that contain compressed blobs, the
+data's size decides: at the 1,024-byte page size no compressed blob holds
+less than 1,004 bytes (decompressed, §7.4 `+24`) and no plain blob more
+than 1,000, over 48 files, freed blobs included. The one 32,768-byte-page
+file agrees. The same holds for `DB_COMP_SPEED` and `DB_COMP_SIZE`. A plain
+blob just under the boundary does not fit in one page with its 48-byte
+header (1,048 bytes), so the rule is not "fits in one page". It is a size
 rule, not a space-saving one: 32 of the 50 compressed blobs in `oruzgan`
 and `zark_shapes` take the same number of pages as their raw data would
 or one more. The cutoff on a blob's data size is bracketed, not pinned:
 
 | Page size | Largest plain | Smallest compressed | Cutoff lies in |
 |---|---|---|---|
-| 1,024 | 972 (page - 52) | 1,032 (page + 8) | page - 52 .. page + 7 |
+| 1,024 | 1,000 (page - 24) | 1,004 (page - 20) | page - 24 .. page - 21 |
 | 32,768 | 31,664 (page - 1,104) | 32,788 (page + 20) | page - 1,104 .. page + 19 |
 
 If the rule is the page size plus a fixed offset, both files must agree, so
-the offset is between -52 and +7 bytes. If it is a fraction of the page, it
-is between 96.6% and 100.06%. Two natural rules fall inside, `page_size - 48`
-(the last size that fits one page with its 48-byte header) and `page_size`
-itself, but so does anything in between or just above, and no blob in the
-corpus tells them apart. (Provenance notes §6.5g.)
+the offset is between -24 and -21 bytes. If it is a fraction of the page, it
+is between 97.7% and 98%. (Provenance notes §6.5g.)
 
 This also accounts for 10 of the files that "declare compression but
 contain none": `1210_*`, `1211_*`, `FALLON_GRAV_BASE` and `Darainoor_Nx`
@@ -1546,23 +1548,20 @@ a user can report it (`pygdb.unseen`):
 - The user-record path (§3.3): why 11 files have none, and whether the
   3 characters hidden under the user name are an ellipsis. (Its layout
   and truncation rule are now decoded.)
-- The line record's 20-byte dummy-filled block (§3.2) — real, confirmed
-  present, but never seen holding anything but the vendor's dummy
-  sentinels. (The fields around it are now explained: they are the
-  previous line's type, flight and version, §2.1.)
+- The line record's float64 at true `+116` (§3.2): only ever `+1e32`. (The
+  bearing and start fiducial before it are decoded, and the fields around
+  them are the previous line's type, flight and version, §2.1.)
 - Reserved/administrative blobs with out-of-range line numbers and a
   constant `4670802` in place of a valid type code (§6.4) — the
   constant itself is now explained (it is the object's own `"REG\0"`/
   `"IPJ\0"` name, misread as a type code), and §9 now has a partially
   decoded binary framing for the REG case, but most of a REG blob's
   content is still recovered by string search, not full decoding.
-- The plain blob header's fiducial pair (§6.3), which is only **[LIKELY]**:
-  every non-empty plain blob in the corpus has a whole-number start and an
-  increment of exactly 1.0, so the increment is untested. The reader issues
-  an unseen-feature notice for a plain blob with any other pair, for a
-  blob class other than 100, 200 or 202, and for a compressed blob whose
-  pair doesn't decode (provenance notes §6.2f). `+16` (timestamp or unset)
-  and `+20` (blob class) are explained.
+- `+16` of a blob header (timestamp or unset). The fiducial pair (§6.3) is
+  now **[CONFIRMED]** in plain blobs too, and `+20` (blob class) is explained.
+  The reader issues an unseen-feature notice for a blob class other than 100,
+  200 or 202, and for a pair that neither decodes nor is unset (`-1e32`
+  twice) (provenance notes §6.3e).
 - The channel-record `+108` field (§3.1) — always `1.0`, no confirmed
   meaning. (`+94`/`+96` are now the display width and decimals.)
 - The superuser record's `0x20000` category bit (§3.3). (The line-handle

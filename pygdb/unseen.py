@@ -142,10 +142,11 @@ CHANNEL_PLUS_116 = 5
 USER_CATEGORY = 0x20000
 USER_PLUS_124 = -1
 USER_FREE_BIT = 0x10000
-# Line types (true +96) seen: DB_LINE_TYPE NORMAL, TIE, RANDOM (5,575 lines).
-LINE_TYPES_SEEN = frozenset({0, 2, 6})
-# The line record's true +104..+123, identical on 5,575 of 5,575 lines:
-# float32 -1e32, float64 -9e31, float64 +1e32.
+# Line types (true +96) seen: DB_LINE_TYPE NORMAL, TIE, TEST, SPECIAL, RANDOM.
+LINE_TYPES_SEEN = frozenset({0, 2, 3, 5, 6})
+# The line record's true +104..+123: the bearing (float32 +104, unset -1e32),
+# the start fiducial (float64 +108, unset -9e31), and a float64 +116 that has
+# only been seen as +1e32. Only that last field is a baseline.
 LINE_BLOCK = bytes.fromhex("aec59df414e384bcd6bf91c6176e05b5b5b89346")
 # IPJ method codes with a known layout, and slot 7 (unset on 107 of 107).
 IPJ_METHODS_SEEN = frozenset({1, 3, 11, 14})
@@ -163,12 +164,8 @@ EXT_PAYLOAD_LENGTH = 80
 # blobs in the corpus are administrative (100), plain data (200) or
 # compressed data (202).
 BLOB_CLASSES_SEEN = frozenset({100, 200, 202})
-# A non-empty plain data blob's fiducial pair (+24/+32, section 6.3): a
-# whole-number start and an increment of exactly 1.0 on 112,075 of 112,075
-# blobs. (Empty plain blobs hold the dummy -1e32 there and aren't checked.)
-# A compressed blob's pair only has to decode: its increment is 1.0, 0.125
-# in the corpus and 0.1 in files outside it, so its value isn't a baseline.
-PLAIN_FID_INCREMENT = 1.0
+# A data blob's fiducial pair only has to decode: increments of 1.0, 0.33,
+# 0.125 and 0.1 are all real. It may also be left unset.
 
 
 # -- Checks: each `_find_*` returns findings, each `check_*` emits them --------
@@ -252,13 +249,9 @@ def _find_blobs(path: str, blobs: Iterable) -> list[Finding]:
             modern = blob.gs_type_code in GS_TYPE_NAMES or -256 <= blob.gs_type_code < 0
             if not modern or blob.row_count <= 0:
                 continue  # an older header tail, or an empty blob's dummy pair
-            if (
-                blob.fid_start is None
-                or not blob.fid_start.is_integer()
-                or blob.fid_increment != PLAIN_FID_INCREMENT
-            ):
+            if blob.fid_start is None and not blob.fid_unset:
                 plain.append(blob)
-        elif cls == 202 and blob.fid_start is None:
+        elif cls == 202 and blob.fid_start is None and not blob.fid_unset:
             compressed.append(blob)
 
     def describe(blob) -> str:
@@ -287,8 +280,7 @@ def _find_blobs(path: str, blobs: Iterable) -> list[Finding]:
             Finding(
                 "plain blob fiducial pair",
                 "; ".join(describe(b) for b in plain[:_MAX_LISTED])
-                + f" (always a whole-number start and increment {PLAIN_FID_INCREMENT!r}"
-                " so far)",
+                + " (always a finite start and a positive increment so far)",
                 "\n".join(_blob_header_dump(path, b) for b in plain[:_MAX_LISTED]),
             )
         )
@@ -306,9 +298,8 @@ def _find_blobs(path: str, blobs: Iterable) -> list[Finding]:
 
 def check_blobs(path: str, blobs: Iterable) -> None:
     """Notice blob headers unlike every blob seen: a class other than 100,
-    200 or 202, a plain data blob whose fiducial pair isn't a whole-number
-    start with increment 1.0, or a compressed blob whose pair doesn't
-    decode."""
+    200 or 202, or a data blob whose fiducial pair neither decodes nor is
+    unset."""
     if not _enabled():
         return
     _emit(path, _find_blobs(path, blobs))
@@ -358,7 +349,7 @@ def _find_lines(data: bytes, lines) -> list[Finding]:
             types.append(f"line {line.name!r}: type {line_type}")
             type_dumps.append(f"line {line.name!r} record:\n{record}")
         block = data[start + 104 : start + 124]
-        if block != LINE_BLOCK:
+        if block[12:] != LINE_BLOCK[12:]:
             blocks.append(f"line {line.name!r}: {block.hex()}")
             block_dumps.append(f"line {line.name!r} record:\n{record}")
     findings = []
@@ -376,7 +367,7 @@ def _find_lines(data: bytes, lines) -> list[Finding]:
             Finding(
                 "line record +104..+123",
                 "; ".join(blocks[:_MAX_LISTED])
-                + f" (always {LINE_BLOCK.hex()} so far)",
+                + f" (always ending {LINE_BLOCK[12:].hex()} so far)",
                 "\n".join(block_dumps[:_MAX_LISTED]),
             )
         )
