@@ -16,7 +16,7 @@ repos:
         args: [--fix=no]
 
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.17.7
+    rev: v0.17.8
     hooks:
       # Python files only: by default the hooks also reach into the code blocks of
       # Markdown files, which would reflow the aligned snippets in the README and docs.
