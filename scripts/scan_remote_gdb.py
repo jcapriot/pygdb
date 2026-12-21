@@ -12,6 +12,14 @@ survey data blobs.
 For compact files (`<= --full-threshold`, default 4 MB), fetches the whole file
 in a single request so data-blob headers (`check_blobs`) are also checked.
 
+Larger files are only partly checked: no data blob is read, so a feature that
+shows up only in a data blob's header cannot be found. Every result carries a
+``coverage`` column saying how much was checked (``full``, ``admin_only`` or
+``admin_incomplete``) and an ``admin_skipped`` column naming each
+administrative blob that could not be fetched. An empty ``unseen_features`` on a
+row that is not ``full`` means "nothing seen in the part that was checked", not
+"nothing there".
+
 Supports three subcommands:
 - ``url``:  Probe one or more direct ``.gdb`` URLs and print structured results.
 - ``csv``:  Enrich a CSV catalog of ``.gdb`` URLs in parallel and write a summary report.
@@ -44,11 +52,19 @@ from pygdb import gdb_reader, unseen
 KNOWN_PROJ_METHOD_CODES = frozenset({1, 3, 11, 14})
 DEFAULT_USER_AGENT = "pygdb-remote-scanner/2.0"
 DIRECTORY_OFFSET = 280
+# Caps on the administrative blobs fetched from a large file. The largest in
+# the 118 sample files is 557 KB (and 4.03 MB for one file's whole set), so
+# these leave a wide margin. The format itself allows up to 65,535 pages per
+# blob (the directory's uint16 n_pages, docs/spec.md section 2.2).
+MAX_ADMIN_BLOB_BYTES = 8_000_000
+DEFAULT_MAX_ADMIN_BYTES = 16_000_000
 SCAN_COLUMNS = [
     "scan_status",
     "actual_size_mb",
     "fetched_kb",
     "scanned_full",
+    "coverage",
+    "admin_skipped",
     "comp_level",
     "hdr_w4",
     "n_lines",
@@ -128,25 +144,29 @@ def _fetch_admin_blobs_and_assemble(
     *,
     max_admin_bytes: int,
     timeout: float,
-) -> tuple[bytes, int, int]:
+) -> tuple[bytes, int, int, list[str]]:
     """Use the blob directory (`docs/spec.md` section 2.2) to Range-fetch all
     live administrative blobs and append them after ``prefix`` (updating their
     6-byte directory slots and header word 112 so every ``pygdb`` reader sees a
     consistent compact `.gdb`).
 
-    Returns ``(assembled_bytes, n_admin_blobs_fetched, extra_bytes_fetched)``.
+    Returns ``(assembled_bytes, n_admin_blobs_fetched, extra_bytes_fetched,
+    skipped)``. ``skipped`` has one entry per live administrative blob that was
+    not fetched (``"directory_unreadable"`` when the directory itself could not
+    be read), so the caller can report an incomplete scan.
     """
     data_slots = hf.get("data_slots")
     blobs_max = hf.get("blobs_max")
     page_size = hf.get("page_size")
     if data_slots is None or blobs_max is None or not page_size or blobs_max <= 0:
-        return prefix, 0, 0
+        return prefix, 0, 0, ["directory_unreadable"]
 
     dir_start = DIRECTORY_OFFSET + 6 * data_slots
     dir_end = dir_start + 6 * blobs_max
     if dir_end > len(prefix):
-        return prefix, 0, 0
+        return prefix, 0, 0, ["directory_unreadable"]
 
+    skipped: list[str] = []
     # Collect live admin blob spans from directory slots [data_slots, data_slots + blobs_max)
     spans: list[tuple[int, int, int, int]] = []
     for slot in range(blobs_max):
@@ -156,12 +176,16 @@ def _fetch_admin_blobs_and_assemble(
         rel_page = word & 0x3FFFFFFF
         off = blob_start + rel_page * page_size
         length = n_pages * page_size
-        if off + length > total_size or length > 2_000_000:
+        if off + length > total_size:
+            skipped.append(f"past_end(slot {slot})")
+            continue
+        if length > MAX_ADMIN_BLOB_BYTES:
+            skipped.append(f"too_large(slot {slot}, {length} bytes)")
             continue
         spans.append((off, length, slot, n_pages))
 
     if not spans:
-        return prefix, 0, 0
+        return prefix, 0, 0, skipped
 
     groups = _coalesce_ranges(spans)
     out = bytearray(prefix)
@@ -178,8 +202,8 @@ def _fetch_admin_blobs_and_assemble(
     for g_start, g_end, g_items in groups:
         span_len = g_end - g_start
         if extra_bytes + span_len > max_admin_bytes:
-            # Fall back to fetching only IPJ/EXT/small blobs individually if a
-            # huge admin span exceeded the budget.
+            # Over the byte budget: leave this group out, and say so.
+            skipped.extend(f"over_budget(slot {item[2]})" for item in g_items)
             continue
         chunk, _ = _http_range(url, g_start, g_end - 1, timeout=timeout)
         extra_bytes += len(chunk)
@@ -187,6 +211,7 @@ def _fetch_admin_blobs_and_assemble(
             rel_off = off - g_start
             blob_bytes = chunk[rel_off : rel_off + length]
             if len(blob_bytes) != length or blob_bytes[:4] != gdb_reader.BLOB_MAGIC:
+                skipped.append(f"bad_blob(slot {slot})")
                 continue
             out.extend(blob_bytes)
             struct.pack_into(
@@ -203,7 +228,7 @@ def _fetch_admin_blobs_and_assemble(
     if len(out) >= 116:
         struct.pack_into("<i", out, 112, cur_rel_page)
 
-    return bytes(out), fetched_blobs, extra_bytes
+    return bytes(out), fetched_blobs, extra_bytes, skipped
 
 
 def scan_remote_gdb(
@@ -211,7 +236,7 @@ def scan_remote_gdb(
     *,
     full_threshold: int = 4_000_000,
     max_prefix_bytes: int = 32_000_000,
-    max_admin_bytes: int = 4_000_000,
+    max_admin_bytes: int = DEFAULT_MAX_ADMIN_BYTES,
     timeout: float = 30.0,
     tmp_dir: pathlib.Path | None = None,
 ) -> dict[str, object]:
@@ -251,6 +276,7 @@ def scan_remote_gdb(
             fetched_bytes += len(raw)
             res["scanned_full"] = True
             res["n_admin_blobs"] = "full"
+            res["coverage"] = "full"
             assembled = raw
         else:
             if blob_start > max_prefix_bytes:
@@ -259,7 +285,7 @@ def scan_remote_gdb(
                 return res
             prefix, _ = _http_range(url, 0, blob_start - 1, timeout=max(timeout, 60.0))
             fetched_bytes += len(prefix)
-            assembled, n_admin, extra_b = _fetch_admin_blobs_and_assemble(
+            assembled, n_admin, extra_b, skipped = _fetch_admin_blobs_and_assemble(
                 url,
                 prefix,
                 hf,
@@ -270,6 +296,10 @@ def scan_remote_gdb(
             )
             fetched_bytes += extra_b
             res["n_admin_blobs"] = n_admin
+            res["coverage"] = "admin_incomplete" if skipped else "admin_only"
+            res["admin_skipped"] = "; ".join(skipped[:8]) + (
+                f"; ... ({len(skipped)} in all)" if len(skipped) > 8 else ""
+            )
 
         res["fetched_kb"] = round(fetched_bytes / 1024, 1)
         tmp_path.write_bytes(assembled)
@@ -346,6 +376,8 @@ def scan_remote_gdb(
         if any(p in ("B", "S", "R", "P") for p in special_prefixes):
             bsrp = "".join(p for p in special_prefixes if p in "BSRP")
             tags.append(f"LINE_BSRP({bsrp})")
+        if res["coverage"] != "full":
+            tags.append(f"PARTIAL_SCAN({res['coverage']})")
         if res["comp_level"] == 0:
             tags.append("PLAIN_COMP_0")
         if res["hdr_w4"]:
@@ -519,6 +551,9 @@ def _print_summary(rows: list[dict[str, object]]) -> None:
     c_comp = Counter(
         str(r.get("comp_level")) for r in uniq if r.get("scan_status") == "ok"
     )
+    c_cover = Counter(
+        str(r.get("coverage") or "") for r in uniq if r.get("scan_status") == "ok"
+    )
     c_unseen: Counter[str] = Counter()
     c_mcodes: Counter[str] = Counter()
     c_zero_ch = 0
@@ -540,6 +575,7 @@ def _print_summary(rows: list[dict[str, object]]) -> None:
                 c_mcodes[part] += 1
     print(f"Unique URLs: {len(uniq)} | Status: {dict(c_status)}")
     print(f"Compression levels: {dict(c_comp)}")
+    print(f"Coverage: {dict(c_cover)}")
     print(f"Zero-channel files: {c_zero_ch} | Zero-line files: {c_zero_ln}")
     print(f"Projection method codes: {dict(c_mcodes)}")
     print(f"Unseen features: {dict(c_unseen)}")
@@ -555,7 +591,7 @@ def main(argv: list[str] | None = None) -> int:
     p_url.add_argument("urls", nargs="+", help="Direct .gdb URL(s) to probe.")
     p_url.add_argument("--full-threshold", type=int, default=4_000_000)
     p_url.add_argument("--max-prefix-bytes", type=int, default=32_000_000)
-    p_url.add_argument("--max-admin-bytes", type=int, default=4_000_000)
+    p_url.add_argument("--max-admin-bytes", type=int, default=DEFAULT_MAX_ADMIN_BYTES)
     p_url.add_argument("--timeout", type=float, default=30.0)
 
     p_csv = sub.add_parser("csv", help="Probe URLs from an existing CSV file.")
@@ -565,7 +601,7 @@ def main(argv: list[str] | None = None) -> int:
     p_csv.add_argument("--workers", type=int, default=6)
     p_csv.add_argument("--full-threshold", type=int, default=4_000_000)
     p_csv.add_argument("--max-prefix-bytes", type=int, default=32_000_000)
-    p_csv.add_argument("--max-admin-bytes", type=int, default=4_000_000)
+    p_csv.add_argument("--max-admin-bytes", type=int, default=DEFAULT_MAX_ADMIN_BYTES)
     p_csv.add_argument("--timeout", type=float, default=30.0)
 
     p_ckan = sub.add_parser(
@@ -590,7 +626,7 @@ def main(argv: list[str] | None = None) -> int:
     p_ckan.add_argument("--workers", type=int, default=6)
     p_ckan.add_argument("--full-threshold", type=int, default=4_000_000)
     p_ckan.add_argument("--max-prefix-bytes", type=int, default=32_000_000)
-    p_ckan.add_argument("--max-admin-bytes", type=int, default=4_000_000)
+    p_ckan.add_argument("--max-admin-bytes", type=int, default=DEFAULT_MAX_ADMIN_BYTES)
     p_ckan.add_argument("--timeout", type=float, default=30.0)
 
     args = parser.parse_args(argv)
