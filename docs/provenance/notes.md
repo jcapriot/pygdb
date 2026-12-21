@@ -1190,7 +1190,7 @@ exactly, across every administrative blob in the corpus, live and stale:
 | `__<n>` | `REG\0` | 1,109/623 | registry |
 | `__dbreg` | `REG\0` | 22/4 | registry |
 | `?\|IPJ_<X>:<Y>` | `IPJ\0` | 59/4 | projection |
-| `Database Extension Objects` | `EXT\0` | 22/14 | `LMSL` at `+96`; not decoded |
+| `Database Extension Objects` | `EXT\0` | 22/14 | `LMSL` at `+96`; not decoded (a populated list in section 6.3j) |
 | `__dbmeta` | `META` | 3/1 | vendor type library (section 6.8c) |
 | `Line Selection` | `ff ff ff ff` | 22/14 (+1 stale reading 0) | **one byte per line slot, not a bitmask**: exactly `lines_max` rounded up to a multiple of 4 bytes of `ff` from `+28`, that count being the blob's `+24` (1000, 2504 for 2500, 312 for 310, ...), on every live copy. **[LIKELY]** a per-line selected flag, all set |
 | `Display List` | a varying int32 | 22 files | `VV  ` framing; NUL-terminated channel names each followed by the channel's handle as ASCII (`GA_project_number\0 2600`, `lat\0 2070`, `Easting_AMGz55\0 2120`) -- **[LIKELY]** the displayed channels |
@@ -1760,6 +1760,38 @@ the field means.
 - **Not baselined, because thin:** the empty plain blobs' dummy pair is
   one file's 110 blobs. A notice there could fire on harmless variation.
 
+### 6.2g Channel-record census over 118 files -- unlisted bytes are constant
+
+Run to see whether the vendor's per-channel protection flag, colour transform
+or array settings sit in the channel record. 3,009 channels in 118 distinct
+files (every sample `.gdb` read here, session 26).
+
+- **Every byte outside the listed fields is the same on all 3,009:** `+72..+83`,
+  `+88..+91`, `+98..+99`, `+100..+107` and `+120..+127` are zero, and
+  `+108..+115` is `1.0`. The bytes after a name's NUL are zero on all but 20
+  channels. **[CONFIRMED]** constant, so no per-channel protection, colour
+  transform or array scaling is in the record's free bytes, though a protected
+  channel may simply not be in this corpus.
+- **`+86`:** 0 on 1,417 channels, 2 on 1,459, 1 on 133. It is 2 on 1,438
+  scalars and 0 on 45 arrays, so it is not an array base type. It mixes within
+  43 of 118 files. Value 1 is on `_temp` and `_basechan` (8 each) and `crap`,
+  and on 14 arrays of two files. [UNKNOWN] meaning; it is not the vendor's
+  protection flag, which has only two values.
+- **`+92`:** 0 on 2,943, 2 (`TIME`) on 20, 3 (`DATE`) on 15, 4 (`GEOGR`) on
+  31 (12 `latitude`, 11 `longitude`, `lat`, `lon`...). Codes 1, 5 and 6 are
+  not seen. 4 is [LIKELY] by name only.
+- **Registry keys carry the array display settings:** `PROFILE_MIN_WINDOW` and
+  `PROFILE_MAX_WINDOW` on 14 channels of 4 files (inside `0..width-1` on 13;
+  `Osmand TEM` `ch5` has width 1 with 12 and 12), `PROFILE_ARRAY_COLORS` (a
+  colour file path, 1 channel), `_SELECTED_PROFILES` = `All` (1), and on the
+  20-wide `IP` channel of `Wollaston North - Grid A` and `B`: `NWINDOWS` 20,
+  `DELAY` 40, `DOMAIN` 0, `IPT0..IPT19` (40, 40... 160), `PLABEL`. These match
+  the vendor's `get_va_windows`, `get_va_prof_color_file` and
+  `set_va_base_coordinate_info` by name and value range only [LIKELY].
+  The array channels of `AG106386` have no registry settings at all.
+- **Not found anywhere:** protection, colour transform, modification count.
+
+
 ### 6.3 Line table — [LIKELY] existence and stride, [UNKNOWN] full layout
 
 Searching for the real line name `"L1000"` (from the CSV) found 631
@@ -1918,6 +1950,9 @@ From GSQ files (log, sessions 22 and 23).
 - **True `+96` = 3 (`TEST`) -- [CONFIRMED]** on `S11` in `DB_804`. 5
   (`SPECIAL`) is **[CONFIRMED]** on the `P` lines of `DB_1302`.
 
+**Addendum (session 26):** `+108` and `+116` are the line's map clip start and
+end, and `+116` is not only `+1e32` -- see section 6.3j.
+
 ### 6.3d The superuser anchor can match a freed record -- [CONFIRMED]
 
 `DB_AGG_1164` has two `"SUPER"` records with `+84` = `0x10000` ahead of the
@@ -1974,6 +2009,55 @@ do not occur in the file, although it has `easting_gda2020` and
 GSQ `DB_Mag_104146.gdb` (5.2 GB, the largest file read so far) is a further
 case of whole channels freed (section 6.1c): 12,429 (line, channel) blobs in
 6 channels are off the directory.
+
+### 6.3j Line types 1 and 4, the line map clip, group lines, a populated EXT list
+
+From files other agencies publish, found by Richard Scott's scan of 3,800
+public files (issue #11) and then read here.
+
+- **Line type 1 (`BASE`) -- [CONFIRMED]:** `B99` in WA `Albion Downs North
+  Final Gravity.gdb` and `P2015055_MPM_Mount_Ridley_Gravity.gdb`, with the
+  true `+92` number 99 (`0x63`) and `+96` = 1.
+- **Line type 4 (`TREND`) -- [CONFIRMED]:** the `R` lines of Saskatchewan
+  `Kulyk_Lake-CET_PS_THRESH_SKEL.gdb` and `_VEC.gdb` (`R1`...) and
+  `GT801_Axis_Final_rev.gdb` (`R0`...`R2`, no data). That leaves no gap in
+  `DB_LINE_TYPE_*` 0 to 6, but a line's letter does not decide its type
+  (`D0` is 6 in `afgrav.gdb`, `R` lines are 4 here).
+- **True `+108` and `+116` float64 = the line's map clip start and end --
+  [LIKELY]:** the vendor's published `GXDB.get_line_map_fid` /
+  `set_line_map_fid` describe "a line map clip fiducial", start and end;
+  "for full range, set Start Fid to `rMIN` and End Fid to `rMAX`", "for no
+  data, set Start and End Fids to `rDUMMY`", and gxpy gives `rMIN` = -0.9e32,
+  `rMAX` = 1.0e32, `rDUMMY` = -1.0e32. Those are the three sentinel
+  pairs found: -9e31 and +1e32 (the usual, "full range"), and -1e32 in both
+  (11 lines of `FREW.GDB`, "no data"). A clip set by a user explains all
+  three behaviors seen with a set interval:
+  - Saskatchewan `North_Sheet.gdb` (83 MB, 41 lines): equal to the line's
+    first and last fiducial on 41 of 41 (0 to 790, 0 to 760, 0 to 800...).
+  - `Database_final.gdb` (42 MB, 211 lines): 13 distinct pairs, each around
+    the data of every line carrying it (211 of 211; 70516 to 79081 on `L11`,
+    `L22`, `L30`...), not following flight numbers.
+  - Newfoundland `FREW.GDB` (1996, `024P0021`): 48 set lines, all inside the
+    data (`T9000`: 8 to 283 against channels running 0 to 399.9) and
+    matching no channel's range of non-dummy values, plus 11 lines at -1e32.
+  Unset on every other file read, including the 352 `R` lines of
+  `Kulyk_Lake...` and `Wollaston North - Grid A`. The link between the
+  vendor's call and these two on-disk fields rests on the sentinel values
+  and the three patterns, not on changing a clip in the vendor's software.
+  The earlier readings tried and dropped: the line's data extent (fails on
+  `FREW`), a per-flight range (7 flights, 13 pairs) and a channel's range of
+  valid values (no match on `FREW`).
+- **Group lines (category 200) -- [CONFIRMED]** to hold a class name from
+  true `+84`, so a name longer than 12 characters reaches `+96` and past
+  (`Addtional_Area` reads as "type" 24933). Section 3.2 already had the
+  class name. WA `Osmand TEM.gdb` has zeros at `+104..+123` on its group
+  lines. `Addtional Area.gdb` reports nothing once group lines are skipped.
+- **`Database Extension Objects` with a member -- [CONFIRMED]** layout, meaning
+  [UNKNOWN]: 194-byte payload in Saskatchewan `Wollaston North - Grid A` and
+  `Grid B` (1.4 and 1.6 MB), the factory string
+  `geolib.dll:@hExtCreatS_LFDBEXT@20`, then an object of class `LFDBEXT`.
+  The two payloads differ in 16 bytes, four 4-byte ids (payload offsets 8,
+  40, 126 and 158), equal in pairs inside a file.
 
 ### 6.4 Actual channel data — [CONFIRMED] column-major layout, [UNKNOWN] indexing
 
@@ -2651,8 +2735,8 @@ all, and 1 and 2 of them respectively take one page *more* than raw. If
 the writer compressed only when it helped, those would be stored plain.
 
 **The cutoff is bracketed, not pinned.** In bytes of data, relative to the
-page size, over 49 files with compressed blobs (the GSQ batch of session 25
-included):
+page size, over 53 files with compressed blobs (the GSQ batch of session 25 and the
+other-agency files of session 26 included):
 
 | Page size | Largest plain | Smallest compressed | Cutoff lies in |
 |---|---|---|---|
@@ -2666,6 +2750,13 @@ page size, live or freed, is on the wrong side. With the 48-byte plain
 header a 1,000-byte blob needs two pages, so the rule is not "fits in one
 page", as first written above (`page_size - 48` = 976 is now ruled out as
 the cutoff). A fixed offset of -24 to -21 bytes satisfies both page sizes.
+
+Only one of 107 distinct sample files has a page size other than 1,024 (32,768,
+`AG106386_Northern Georgetown_Conductivity.gdb`), so the 32,768 row rests on it
+alone. gxpy's published source states no compression size threshold. It gives
+the page size as a power of 2 from 64 to 4,096 (`Geosoft_gdb.new`,
+`GXDB.create_comp`), which that file exceeds -- [CONFIRMED] as to what the
+source says; why the file differs is [UNKNOWN].
 
 **What this explains in section 6.5f.** Ten of the files that declare
 compression with no compressed data (`1210_Sep_18..21_2024_SMW`,

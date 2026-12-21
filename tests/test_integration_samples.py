@@ -923,7 +923,12 @@ def test_string_decode_backends_agree_on_every_real_string_channel(
                 max_len, ucs4 = gdb_reader_native_ext.decode_fixed_width_strings_ucs4(
                     raw, width, n
                 )
-                native_out = list(np.frombuffer(ucs4, dtype=f"<U{max_len}"))
+                if max_len == 0:
+                    # Every record is empty, and numpy has no zero-width string
+                    # dtype (the reader sizes this case as `<U1`).
+                    native_out = [""] * n
+                else:
+                    native_out = list(np.frombuffer(ucs4, dtype=f"<U{max_len}"))
                 py_out = [
                     raw[i * width : (i + 1) * width]
                     .split(b"\x00")[0]
@@ -1168,3 +1173,87 @@ def test_fiducial_pair_decodes_on_every_modern_data_blob(all_gdb_sample_paths):
                     f"(class {blob.reserved_200}) has no usable fiducial pair"
                 )
     assert not failures, "\n".join(failures[:20])
+
+
+def _line_fiducial_range(db, line):
+    """Lowest first and highest last fiducial over the line's channels."""
+    first = last = None
+    for channel in db.channel_names:
+        try:
+            start, step = db.fiducial(line.name, channel)
+            n = len(db.read(line.name, channel))
+        except Exception:  # noqa: BLE001, S112 -- a channel with no data on this line
+            continue
+        if n == 0:
+            continue
+        first = start if first is None else min(first, start)
+        end = start + (n - 1) * step
+        last = end if last is None else max(last, end)
+    return first, last
+
+
+@pytest.mark.parametrize(
+    "name, exact",
+    [("North_Sheet.gdb", True), ("Database_final.gdb", False)],
+)
+def test_line_start_and_end_fiducials_bound_the_data(samples_dir, name, exact):
+    """True `+108` and `+116` of a line record, its map clip start and end
+    (notes 6.3j): equal to the line's first and last fiducial in one file and
+    around them in another."""
+    path = os.path.join(samples_dir, "Other_Agencies", name)
+    if not os.path.exists(path):
+        pytest.skip(f"{name} not in samples/Other_Agencies")
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        db = GDB(path)
+        with open(path, "rb") as f:
+            data = f.read()
+        checked = 0
+        for line in db.lines:
+            if line.category_code != 100:
+                continue
+            start, end = struct.unpack_from("<dd", data, line.offset + 32 + 108)
+            first, last = _line_fiducial_range(db, line)
+            if first is None:
+                continue
+            if exact:
+                assert (start, end) == (first, last), line.name
+            else:
+                assert start <= first and last <= end, line.name
+            checked += 1
+    assert checked > 40
+
+
+def test_base_trend_and_group_lines_in_other_agency_files(samples_dir):
+    """Line types 1 (`B99`) and 4 (`R` lines) and a group line's class name at
+    `+84` (notes 6.3j)."""
+    expected = {
+        "Albion Downs North Final Gravity.gdb": ("B99", 1),
+        "Kulyk_Lake-CET_PS_THRESH_SKEL.gdb": ("R1", 4),
+        "GT801_Axis_Final_rev.gdb": ("R0", 4),
+    }
+    found = 0
+    for name, (line_name, line_type) in expected.items():
+        path = os.path.join(samples_dir, "Other_Agencies", name)
+        if not os.path.exists(path):
+            continue
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            db = GDB(path)
+            with open(path, "rb") as f:
+                data = f.read()
+        (line,) = [r for r in db.lines if r.name == line_name]
+        assert struct.unpack_from("<i", data, line.offset + 32 + 96)[0] == line_type
+        found += 1
+    path = os.path.join(samples_dir, "Other_Agencies", "Addtional Area.gdb")
+    if os.path.exists(path):
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            db = GDB(path)
+            with open(path, "rb") as f:
+                data = f.read()
+        (group,) = [r for r in db.lines if r.category_code == 200]
+        assert data[group.offset + 32 + 84 :].startswith(b"Addtional_Area\x00")
+        found += 1
+    if not found:
+        pytest.skip("samples/Other_Agencies not present")

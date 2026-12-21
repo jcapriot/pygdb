@@ -290,6 +290,7 @@ def build_real_layout_gdb_bytes(
     user_records: Sequence[bytes] | None = None,
     line_types: dict | None = None,
     line_blocks: dict | None = None,
+    line_categories: dict | None = None,
 ) -> bytes:
     """
     Like `build_gdb_bytes`, but laid out the way real files are
@@ -346,10 +347,16 @@ def build_real_layout_gdb_bytes(
     line_types, line_blocks : dict, optional
         By line name, a line type (true `+96`, default 0) or 20-byte
         block (true `+104..+123`, default the real constant pattern).
+    line_categories : dict, optional
+        By line name, a category code (default 100). A group line (200)
+        gets a group class name written at its true `+84` instead of a
+        date and line number (docs/spec.md section 3.2), which runs on past
+        `+96` when the name is long.
     """
     corrupt_entries = corrupt_entries or {}
     line_types = line_types or {}
     line_blocks = line_blocks or {}
+    line_categories = line_categories or {}
     chans_max = len(channels)
     phantom = len(line_table_prefix) // SYMBOL_RECORD_SIZE
     lines_max = phantom + len(lines) + spare_line_slots
@@ -458,7 +465,9 @@ def build_real_layout_gdb_bytes(
                 word = 0xC0000000 | (offset // page_size)
             struct.pack_into("<IH", buf, dir_start + 6 * slot, word, count)
 
-    line_table = line_table_prefix + b"".join(pack_line_record(l.name) for l in lines)
+    line_table = line_table_prefix + b"".join(
+        pack_line_record(l.name, line_categories.get(l.name, 100)) for l in lines
+    )
     buf[line_table_start : line_table_start + len(line_table)] = line_table
     for slot, symbol in (blob_symbols or {}).items():
         name, category = (symbol, 0) if isinstance(symbol, str) else symbol
@@ -485,6 +494,8 @@ def build_real_layout_gdb_bytes(
         start = line_table_start + (phantom + i) * SYMBOL_RECORD_SIZE + 32
         struct.pack_into("<i", buf, start + 96, line_types.get(lines[i].name, 0))
         buf[start + 104 : start + 124] = line_blocks.get(lines[i].name, LINE_BLOCK)
+        if line_categories.get(lines[i].name, 100) == 200:
+            buf[start + 84 : start + 104] = pad_name("Addtional_Area", 20)
     for (_key, _live, raw), offset in zip(chain, offsets):
         buf[blob_start + offset : blob_start + offset + len(raw)] = raw
     for i in range(leading_junk_pages * page_size):

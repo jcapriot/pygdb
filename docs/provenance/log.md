@@ -4608,3 +4608,67 @@ directory lists 12,429 (line, channel) blobs in 6 channels as not live
 (`GR1_NL`, `GR2_NL`, `RADAR_L`, `SRTM`, `TF1_ML_1VD` and one more), another
 case of whole channels freed (notes 6.1c).
 
+Page sizes over the 107 distinct sample `.gdb` files (int32 @100): 1,024 in 106
+(35 `comp_level` 0, 62 at 1, 9 at 2) and 32,768 in one,
+`AG106386_Northern Georgetown_Conductivity.gdb` (level 2). Read gxpy's published
+source for anything on the plain/compressed cutoff (`gxpy/gdb.py`,
+`gxapi/GXDB.py`, `gxapi/__init__.py`, and the files a GitHub code search matched):
+no size threshold appears. `Geosoft_gdb.new` and `GXDB.create_comp` give the page
+size as a power of 2 from 64 to 4,096, normally 1,024, so the 32,768 file is
+outside the documented range. `Geosoft_gdb.new` puts the most compressed data
+for one channel on one line at `page_size * 65534`.
+
+## Session 26 -- Richard's scan of public databases from other agencies (2026-12-20)
+
+Richard posted five findings from 3,800 public `.gdb` files (Saskatchewan,
+Western Australia and others) on issue #11. His files with a direct public
+URL were downloaded here (about 190 MB, outside the repository) and read.
+
+- Line type 4 is real on three Saskatchewan files (`R` lines), type 1 on two
+  WA files (`B99`). Both were added to the seen types (notes 6.3j).
+- A group line's class name reaches past `+96` when it is long, so the line
+  type read there is text. Fixed in the notice, not the data (the class name
+  is in section 3.2 already).
+- His Pattern A is a line's start and end of a fiducial interval: `North_Sheet.gdb` matches 41 of 41
+  lines for both start and end. Pattern B (`Database_final.gdb`) is a range
+  shared by several lines, containing all 211 lines' data. A guess that the
+  pair is per-flight did not hold (7 flights, 13 pairs).
+- The populated extension list (`Wollaston North` Grid A and B) is the same
+  194 bytes apart from four ids.
+- `Addtional Area.gdb` and `Osmand TEM.gdb` show nothing once group lines are
+  skipped (`Osmand TEM`'s two group lines hold `TARGETS` and zeros at
+  `+104..+123`). Not downloaded: `Amisk_Project_2010&2017_Final_Mag_Data`,
+  the Saskatchewan files he names without a URL, and the rest of his 86
+  hits. `Database_final.gdb` took three resumed downloads from a slow server.
+
+Added from Richard's catalog repository: the Newfoundland file `FREW.GDB`
+(`024P0021`, the ninth file of his finding 5, listed there and not in his
+issue comment). It sets the line start and end on 48 of 59 lines, but only
+`T9000`-style intervals narrower than the data (46 lines), and leaves 11
+at `-1e32`. That undoes the reading "the pair bounds the line's data", which
+`North_Sheet` and `Database_final` had suggested (notes 6.3j). The unseen
+notice now accepts the `-1e32` unset. The six other Saskatchewan Pattern A
+files (`South_Sheet`, `South_Central_Sheet`, `North_Central_Sheet`, `Karin`,
+`eagle&foster`, `Block1`) are downloading slowly, about 1 GB in all.
+
+Asked what else the `+108`/`+116` pair could be, I tested the readings left
+(a channel's range of non-dummy values, a per-flight range) against the three
+files, and none held. Searching gxpy's published `GXDB.py` for a per-line
+fiducial range found `get_line_map_fid` and `set_line_map_fid` ("line map clip
+fiducial"; full range `rMIN` to `rMAX`, no data `rDUMMY`), whose three
+sentinels are exactly the three pairs on disk, and whose meaning (a clip
+chosen by the user) fits all three patterns, so the pair is now read as the
+line's map clip (notes 6.3j). Not seen: a file where clips are set and the
+line is known to have been plotted.
+
+
+
+Asked which vendor `GXDB` calls we had no mapping for, I listed the 177
+published methods and compared (no protection, colour transform, array scaling
+or modification count in the spec), then ran a census of the channel record
+over 118 distinct sample files (notes 6.2g). Every byte outside the listed
+fields is constant across 3,009 channels, so the record holds none of them.
+The registry does hold the array display settings (`PROFILE_*_WINDOW`,
+`PROFILE_ARRAY_COLORS`, and the IP window times of `Wollaston North`), none of
+it documented before. `+92` = 4 is on 31 latitude and longitude channels.
+Dead end: `+86` as protection (three values) or as array base type.

@@ -142,11 +142,14 @@ CHANNEL_PLUS_116 = 5
 USER_CATEGORY = 0x20000
 USER_PLUS_124 = -1
 USER_FREE_BIT = 0x10000
-# Line types (true +96) seen: DB_LINE_TYPE NORMAL, TIE, TEST, SPECIAL, RANDOM.
-LINE_TYPES_SEEN = frozenset({0, 2, 3, 5, 6})
+# Line types (true +96) seen: DB_LINE_TYPE NORMAL, BASE, TIE, TEST, TREND, SPECIAL,
+# RANDOM.
+DB_CATEGORY_LINE_GROUP = 200
+LINE_TYPES_SEEN = frozenset({0, 1, 2, 3, 4, 5, 6})
 # The line record's true +104..+123: the bearing (float32 +104, unset -1e32),
-# the start fiducial (float64 +108, unset -9e31), and a float64 +116 that has
-# only been seen as +1e32. Only that last field is a baseline.
+# the line's map clip start (float64 +108, unset -9e31 = rMIN) and end (float64
+# +116, unset +1e32 = rMAX; -1e32 = rDUMMY in both is "no data"). Only the unset
+# end is the baseline here.
 LINE_BLOCK = bytes.fromhex("aec59df414e384bcd6bf91c6176e05b5b5b89346")
 # IPJ method codes with a known layout, and slot 7 (unset on 107 of 107).
 IPJ_METHODS_SEEN = frozenset({1, 3, 11, 14})
@@ -160,6 +163,20 @@ IPJ_MEMBER_TAILS = {
 }
 # The `Database Extension Objects` payload length (+24), 49 of 49 files.
 EXT_PAYLOAD_LENGTH = 80
+# The one populated list seen: a single `LFDBEXT` object made by the factory
+# `geolib.dll:@hExtCreatS_LFDBEXT@20`, 194 bytes, in 2 files. Its four 4-byte
+# ids (each pair repeats within a file, differs between files) are zeroed here.
+EXT_LFDBEXT_LENGTH = 194
+EXT_LFDBEXT_IDS = (8, 40, 126, 158)
+EXT_LFDBEXT = bytes.fromhex(
+    "ff00f00fa2000000000000000100000045585400000000000000000000000000"
+    "ff00e11e82000000000000000100000000000000000000000000000000000000"
+    "001accff4c4d534c00000000010000002200000067656f6c69622e646c6c3a40"
+    "684578744372656174535f4c46444245585440323000ff00f00f2c0000000000"
+    "0000010000004c464442455854000000000000000000ff00e11e0c0000000000"
+    "00000100000000000000000000000000000000000000001accff4c4445580000"
+    "0000"
+)
 # Blob header class (+20, docs/spec.md section 6.3): 142,948 of 142,948 live
 # blobs in the corpus are administrative (100), plain data (200) or
 # compressed data (202).
@@ -340,6 +357,8 @@ def check_users(path: str, data: bytes, user_table_start: int, users_max: int) -
 def _find_lines(data: bytes, lines) -> list[Finding]:
     types, blocks, type_dumps, block_dumps = [], [], [], []
     for line in lines:
+        if line.category_code == DB_CATEGORY_LINE_GROUP:
+            continue  # a group line holds a class name there, not these fields
         start = line.offset + 32  # the true record start (docs/spec.md section 2.1)
         if start + 128 > len(data):
             continue
@@ -349,7 +368,12 @@ def _find_lines(data: bytes, lines) -> list[Finding]:
             types.append(f"line {line.name!r}: type {line_type}")
             type_dumps.append(f"line {line.name!r} record:\n{record}")
         block = data[start + 104 : start + 124]
-        if block[12:] != LINE_BLOCK[12:]:
+        end = struct.unpack_from("<d", block, 12)[0]
+        if (
+            block[12:] != LINE_BLOCK[12:]
+            and end != -1.0e32  # the unset value older files use
+            and not abs(end) < 1.0e30
+        ):
             blocks.append(f"line {line.name!r}: {block.hex()}")
             block_dumps.append(f"line {line.name!r} record:\n{record}")
     findings = []
@@ -379,6 +403,17 @@ def check_lines(path: str, data: bytes, lines) -> None:
     `lines` are records from the exactly located line table, whose true
     record starts 32 bytes after `LineRecord.offset`."""
     _emit(path, _find_lines(data, lines))
+
+
+def _is_lfdbext(payload: bytes) -> bool:
+    """Whether `payload` is the populated extension list seen so far, up to its
+    four ids."""
+    if len(payload) != EXT_LFDBEXT_LENGTH:
+        return False
+    masked = bytearray(payload)
+    for i in EXT_LFDBEXT_IDS:
+        masked[i : i + 4] = bytes(4)
+    return bytes(masked) == EXT_LFDBEXT
 
 
 def _ipj_members(obj: bytes):
@@ -496,7 +531,7 @@ def check_admin_objects(path: str) -> None:
             findings += _find_ipj(obj, texts)
         elif tag == b"EXT\x00" and symbols.get(slot) == "Database Extension Objects":
             length = struct.unpack_from("<i", obj, 24)[0]
-            if length != EXT_PAYLOAD_LENGTH:
+            if length != EXT_PAYLOAD_LENGTH and not _is_lfdbext(obj[28 : 28 + length]):
                 payload = obj[28:]
                 dump = _hexdump(payload[:_MAX_PAYLOAD_DUMP], 28)
                 if len(payload) > _MAX_PAYLOAD_DUMP:
