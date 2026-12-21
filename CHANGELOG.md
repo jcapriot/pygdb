@@ -21,7 +21,7 @@ from there.
   both of a record's constant fields are wrong.
 - No unseen-feature notice for line types 3 and 5, a set line bearing or start
   fiducial, a non-unit plain-blob fiducial pair, or an unset one.
-- No unseen-feature notice for line types 1 and 4, a set line end fiducial, the
+- No unseen-feature notice for line types 1 and 4, a set line map clip start and end, the
   populated extension-object list of two Saskatchewan files, or the class name
   a group line stores where a line type would be.
 

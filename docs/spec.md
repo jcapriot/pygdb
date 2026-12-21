@@ -360,7 +360,7 @@ real superuser record has category `0x20000`, and the reader prefers it
 | `+8` | 64 bytes | NUL-padded channel name (budget matches vendor's `DB_SYMB_NAME_SIZE=64`) | **[CONFIRMED]** |
 | `+84` | int16 | Data-type code: positive = `GS_*` type (§4); negative = **string byte-width** (literal, not ×4) | **[CONFIRMED]** |
 | `+86` | int16 | Matches the vendor's `DB_ARRAY_BASETYPE_*` enum *values*, but not reliably an array indicator on its own | **[LIKELY]** name match, **[UNKNOWN]** exact write-time semantics — see §5 |
-| `+92` | int16 | Display format code (§4) — matches `DB_CHAN_FORMAT_DATE`/`TIME` exactly on real date/time channels, `0` (NORMAL) elsewhere | **[CONFIRMED]** |
+| `+92` | int16 | Display format code (§4) — matches `DB_CHAN_FORMAT_DATE`/`TIME` exactly on real date/time channels, `0` (NORMAL) on 2,943 of 3,009 channels (118 files). `4` (`GEOGR`) is on 31 latitude and longitude channels, a match by channel name only. `1`, `5` and `6` are not seen | **[CONFIRMED]** for 0, 2 and 3, **[LIKELY]** for 4 |
 | `+94` | int16 | **Display width** (vendor `get_chan_width`). Equals `NEWCHAN.DISPWIDTH` in the channel's own `MAKER` record (§9) on 32 of 32 channels created by `newchan.gx`, and the ASEG-GDF2 `.dfn` field width on 34 of 35 scalar channels of `AG106386` | **[CONFIRMED]** |
 | `+96` | int32 | **Display decimals** (vendor `get_chan_decimal`). Equals `NEWCHAN.DISPDIG` in the channel's `MAKER` record on 32 of 32, and the `.dfn` decimal count on 37 of 37 channels of `AG106386` | **[CONFIRMED]** |
 | `+108` | float64 | Exactly `1.0` on every genuine channel (1,247 of 1,247 in 49 files) | **[UNKNOWN]** — never seen a non-1.0 value on a real channel; the blob header's "scale factor, 1.0" it was compared with is the fiducial increment (§6.3), so that analogy no longer supports a scale reading |
@@ -393,7 +393,7 @@ notes.md` §6.3b) resolved most of what was previously `[UNKNOWN]`.
 |---|---|---|---|
 | `+0` | int32 | **Previous line's type** — true `+96` of the previous record (§2.1): `DB_LINE_TYPE_*`, `0` = `NORMAL` on every `"L"` line, `2` = `TIE` on every `"T"` line, 5,003 of 5,003 once read against the right line; `6` = `RANDOM` on the `"D"` line of `afgrav.gdb`; `1` = `BASE` on `"B99"` in two Western Australian files; `4` = `TREND` on the `"R"` lines of three Saskatchewan files. A line's letter does not fix its type. Not read on a group line (category `200`), where this position holds part of the class name | **[CONFIRMED]** |
 | `+4` | int32 | **Previous line's flight number** (true `+100`) — mostly `0`; where it varies, adjacent line pairs share values; no independent ground truth | **[LIKELY]** |
-| `+8` | 20 bytes | Previous line's true `+104..+123`, three fields: float32 at `+104`, the line **bearing** in degrees (unset `-1e32`); float64 at `+108`, the line's **start fiducial** (unset `-9×10^31`); float64 at `+116`, the **end fiducial** (unset `+1e32`, the usual value) | bearing **[CONFIRMED]**, start and end fiducials **[LIKELY]**: they bound the line's data, and equal its first and last fiducial on all 41 lines of `North_Sheet` (`provenance/notes.md` §6.3c, §6.3j) |
+| `+8` | 20 bytes | Previous line's true `+104..+123`, three fields: float32 at `+104`, the line **bearing** in degrees (unset `-1e32`); float64 at `+108`, the line's **start fiducial** (unset `-9×10^31`); float64 at `+116`, the **map clip end** (unset `+1e32`, the vendor's `rMAX`; `-1e32` in both is its "no data") | bearing **[CONFIRMED]**, map clip start and end **[LIKELY]**: they are the vendor's "line map clip fiducial" (`get_line_map_fid`: full range is `rMIN` = `-9e31` to `rMAX` = `+1e32`, no data is `rDUMMY` = `-1e32` for both), and every sentinel on disk is one of those. The interval equals the data's extent on all 41 lines of `North_Sheet`, surrounds it on 211 of 211 lines of `Database_final`, and lies inside it on 48 of 48 set lines of `FREW.GDB`, which also has 11 lines at `-1e32` (`provenance/notes.md` §6.3c, §6.3j) |
 | `+28` | int32 | **Previous line's version** (true `+124`) — the number after the dot in a repeat-line name: `1` for each of the 9 `.1` lines, `0` for every other line, 5,003 of 5,003 | **[CONFIRMED]** |
 | `+32` | up to 64 bytes | NUL-padded line name (note: **not** at `+8` the way channel names are — line records reserve more leading fields) | **[CONFIRMED]** |
 | `+96` | 12 bytes | Always exactly zero, 5,003 of 5,003 | **[CONFIRMED]** reserved/unused |
@@ -933,7 +933,7 @@ actually compressed with it.
 byte boundary is [UNKNOWN].** In files that contain compressed blobs, the
 data's size decides: at the 1,024-byte page size no compressed blob holds
 less than 1,004 bytes (decompressed, §7.4 `+24`) and no plain blob more
-than 1,000, over 48 files, freed blobs included. The one 32,768-byte-page
+than 1,000, over 53 files, freed blobs included. The one 32,768-byte-page
 file agrees. The same holds for `DB_COMP_SPEED` and `DB_COMP_SIZE`. A plain
 blob just under the boundary does not fit in one page with its 48-byte
 header (1,048 bytes), so the rule is not "fits in one page". It is a size
@@ -1436,7 +1436,15 @@ on every agency checked:
   real file happens to have written — are decoded the same way, by
   reading the `"REG "` object's flat key/value framing directly
   (`provenance/notes.md` §6.8c) rather than searching for one specific
-  marker. **[CONFIRMED]** for the framing (245 of 245 clean instances
+  marker. Array channels carry display keys: `PROFILE_MIN_WINDOW` and
+  `PROFILE_MAX_WINDOW` (integers inside `0..array_width-1` on 13 of 14
+  channels, the first and last array element shown in the profile window --
+  the vendor's `get_va_windows`), `PROFILE_ARRAY_COLORS` (a colour file path,
+  the vendor's `get_va_prof_color_file`) and `_SELECTED_PROFILES` (`All`).
+  A 20-wide IP channel in two Saskatchewan files has `NWINDOWS` (= its width),
+  `DELAY`, `DOMAIN` and `IPT0..IPT19` (window times). **[LIKELY]** for these
+  readings (name, value range and the vendor's call, never tested by
+  changing a setting). **[CONFIRMED]** framing (245 of 245 clean instances
   match exactly, §6.8c); decodes a registry's key/value entries, not its
   nested objects (the `MAKER` records, not yet exposed). Implemented as `pygdb.registry.find_channel_settings` /
   `GDB.channel_settings`. **The owning channel comes from the object's
@@ -1548,9 +1556,9 @@ a user can report it (`pygdb.unseen`):
 - The user-record path (§3.3): why 11 files have none, and whether the
   3 characters hidden under the user name are an ellipsis. (Its layout
   and truncation rule are now decoded.)
-- The line record's start and end fiducials (true `+108` and `+116`, §3.2):
-  what sets them, and why `Database_final` shares one pair among several
-  lines. (The bearing before them is decoded, and the fields around them
+- The line record's map clip start and end (true `+108` and `+116`, §3.2):
+  the field-to-API link is from sentinel values, not tested by changing a
+  clip in the vendor's software, which this project never runs. (The bearing before them is decoded, and the fields around them
   are the previous line's type, flight and version, §2.1.)
 - Reserved/administrative blobs with out-of-range line numbers and a
   constant `4670802` in place of a valid type code (§6.4) — the

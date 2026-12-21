@@ -1197,9 +1197,9 @@ def _line_fiducial_range(db, line):
     [("North_Sheet.gdb", True), ("Database_final.gdb", False)],
 )
 def test_line_start_and_end_fiducials_bound_the_data(samples_dir, name, exact):
-    """True `+108` and `+116` of a line record (notes 6.3j): equal to the
-    line's first and last fiducial where set per line, and bounding them in
-    a database that shares one pair among lines."""
+    """True `+108` and `+116` of a line record, its map clip start and end
+    (notes 6.3j): equal to the line's first and last fiducial in one file and
+    around them in another."""
     path = os.path.join(samples_dir, "Other_Agencies", name)
     if not os.path.exists(path):
         pytest.skip(f"{name} not in samples/Other_Agencies")

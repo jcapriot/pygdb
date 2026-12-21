@@ -147,8 +147,9 @@ USER_FREE_BIT = 0x10000
 DB_CATEGORY_LINE_GROUP = 200
 LINE_TYPES_SEEN = frozenset({0, 1, 2, 3, 4, 5, 6})
 # The line record's true +104..+123: the bearing (float32 +104, unset -1e32),
-# the start fiducial (float64 +108, unset -9e31), and the end fiducial (float64
-# +116, unset +1e32). Only the unset end fiducial is the baseline here.
+# the line's map clip start (float64 +108, unset -9e31 = rMIN) and end (float64
+# +116, unset +1e32 = rMAX; -1e32 = rDUMMY in both is "no data"). Only the unset
+# end is the baseline here.
 LINE_BLOCK = bytes.fromhex("aec59df414e384bcd6bf91c6176e05b5b5b89346")
 # IPJ method codes with a known layout, and slot 7 (unset on 107 of 107).
 IPJ_METHODS_SEEN = frozenset({1, 3, 11, 14})
@@ -368,7 +369,11 @@ def _find_lines(data: bytes, lines) -> list[Finding]:
             type_dumps.append(f"line {line.name!r} record:\n{record}")
         block = data[start + 104 : start + 124]
         end = struct.unpack_from("<d", block, 12)[0]
-        if block[12:] != LINE_BLOCK[12:] and not abs(end) < 1.0e30:
+        if (
+            block[12:] != LINE_BLOCK[12:]
+            and end != -1.0e32  # the unset value older files use
+            and not abs(end) < 1.0e30
+        ):
             blocks.append(f"line {line.name!r}: {block.hex()}")
             block_dumps.append(f"line {line.name!r} record:\n{record}")
     findings = []

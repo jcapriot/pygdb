@@ -167,7 +167,7 @@ def _ext(payload_length: int):
     return make
 
 
-# A +104..+123 block that is none of the known fields: an end fiducial of 5e31.
+# A +104..+123 block that is none of the known fields: a map clip end of 5e31.
 UNKNOWN_BLOCK = struct.pack("<fdd", 0.0, 0.0, 5.0e31)
 
 
@@ -300,9 +300,16 @@ def test_line_block(tmp_path):
 
 
 def test_line_end_fiducial_is_known(tmp_path):
-    """+116 holds the line's end fiducial when the writer filled it in
+    """+116 holds the line's map clip end when one was set
     (Saskatchewan `North_Sheet`, `Database_final`)."""
     block = struct.pack("<fdd", -1.0e32, 0.0, 790.0)
+    path = _write(tmp_path, line_blocks={"L10": block})
+    assert _notices(lambda: _open(path)) == []
+
+
+def test_line_unset_fiducials_of_an_older_file_are_known(tmp_path):
+    """`FREW.GDB` (Newfoundland, 1996) leaves a line's map clip start and end at -1e32 (no data)."""
+    block = struct.pack("<fdd", 0.0, -1.0e32, -1.0e32)
     path = _write(tmp_path, line_blocks={"L10": block})
     assert _notices(lambda: _open(path)) == []
 

@@ -4629,7 +4629,7 @@ URL were downloaded here (about 190 MB, outside the repository) and read.
 - A group line's class name reaches past `+96` when it is long, so the line
   type read there is text. Fixed in the notice, not the data (the class name
   is in section 3.2 already).
-- His Pattern A is the line's end fiducial: `North_Sheet.gdb` matches 41 of 41
+- His Pattern A is a line's start and end of a fiducial interval: `North_Sheet.gdb` matches 41 of 41
   lines for both start and end. Pattern B (`Database_final.gdb`) is a range
   shared by several lines, containing all 211 lines' data. A guess that the
   pair is per-flight did not hold (7 flights, 13 pairs).
@@ -4641,3 +4641,34 @@ URL were downloaded here (about 190 MB, outside the repository) and read.
   the Saskatchewan files he names without a URL, and the rest of his 86
   hits. `Database_final.gdb` took three resumed downloads from a slow server.
 
+Added from Richard's catalog repository: the Newfoundland file `FREW.GDB`
+(`024P0021`, the ninth file of his finding 5, listed there and not in his
+issue comment). It sets the line start and end on 48 of 59 lines, but only
+`T9000`-style intervals narrower than the data (46 lines), and leaves 11
+at `-1e32`. That undoes the reading "the pair bounds the line's data", which
+`North_Sheet` and `Database_final` had suggested (notes 6.3j). The unseen
+notice now accepts the `-1e32` unset. The six other Saskatchewan Pattern A
+files (`South_Sheet`, `South_Central_Sheet`, `North_Central_Sheet`, `Karin`,
+`eagle&foster`, `Block1`) are downloading slowly, about 1 GB in all.
+
+Asked what else the `+108`/`+116` pair could be, I tested the readings left
+(a channel's range of non-dummy values, a per-flight range) against the three
+files, and none held. Searching gxpy's published `GXDB.py` for a per-line
+fiducial range found `get_line_map_fid` and `set_line_map_fid` ("line map clip
+fiducial"; full range `rMIN` to `rMAX`, no data `rDUMMY`), whose three
+sentinels are exactly the three pairs on disk, and whose meaning (a clip
+chosen by the user) fits all three patterns, so the pair is now read as the
+line's map clip (notes 6.3j). Not seen: a file where clips are set and the
+line is known to have been plotted.
+
+
+
+Asked which vendor `GXDB` calls we had no mapping for, I listed the 177
+published methods and compared (no protection, colour transform, array scaling
+or modification count in the spec), then ran a census of the channel record
+over 118 distinct sample files (notes 6.2g). Every byte outside the listed
+fields is constant across 3,009 channels, so the record holds none of them.
+The registry does hold the array display settings (`PROFILE_*_WINDOW`,
+`PROFILE_ARRAY_COLORS`, and the IP window times of `Wollaston North`), none of
+it documented before. `+92` = 4 is on 31 latitude and longitude channels.
+Dead end: `+86` as protection (three values) or as array base type.

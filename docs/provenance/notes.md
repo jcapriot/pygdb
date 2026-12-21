@@ -1760,6 +1760,38 @@ the field means.
 - **Not baselined, because thin:** the empty plain blobs' dummy pair is
   one file's 110 blobs. A notice there could fire on harmless variation.
 
+### 6.2g Channel-record census over 118 files -- unlisted bytes are constant
+
+Run to see whether the vendor's per-channel protection flag, colour transform
+or array settings sit in the channel record. 3,009 channels in 118 distinct
+files (every sample `.gdb` read here, session 26).
+
+- **Every byte outside the listed fields is the same on all 3,009:** `+72..+83`,
+  `+88..+91`, `+98..+99`, `+100..+107` and `+120..+127` are zero, and
+  `+108..+115` is `1.0`. The bytes after a name's NUL are zero on all but 20
+  channels. **[CONFIRMED]** constant, so no per-channel protection, colour
+  transform or array scaling is in the record's free bytes, though a protected
+  channel may simply not be in this corpus.
+- **`+86`:** 0 on 1,417 channels, 2 on 1,459, 1 on 133. It is 2 on 1,438
+  scalars and 0 on 45 arrays, so it is not an array base type. It mixes within
+  43 of 118 files. Value 1 is on `_temp` and `_basechan` (8 each) and `crap`,
+  and on 14 arrays of two files. [UNKNOWN] meaning; it is not the vendor's
+  protection flag, which has only two values.
+- **`+92`:** 0 on 2,943, 2 (`TIME`) on 20, 3 (`DATE`) on 15, 4 (`GEOGR`) on
+  31 (12 `latitude`, 11 `longitude`, `lat`, `lon`...). Codes 1, 5 and 6 are
+  not seen. 4 is [LIKELY] by name only.
+- **Registry keys carry the array display settings:** `PROFILE_MIN_WINDOW` and
+  `PROFILE_MAX_WINDOW` on 14 channels of 4 files (inside `0..width-1` on 13;
+  `Osmand TEM` `ch5` has width 1 with 12 and 12), `PROFILE_ARRAY_COLORS` (a
+  colour file path, 1 channel), `_SELECTED_PROFILES` = `All` (1), and on the
+  20-wide `IP` channel of `Wollaston North - Grid A` and `B`: `NWINDOWS` 20,
+  `DELAY` 40, `DOMAIN` 0, `IPT0..IPT19` (40, 40... 160), `PLABEL`. These match
+  the vendor's `get_va_windows`, `get_va_prof_color_file` and
+  `set_va_base_coordinate_info` by name and value range only [LIKELY].
+  The array channels of `AG106386` have no registry settings at all.
+- **Not found anywhere:** protection, colour transform, modification count.
+
+
 ### 6.3 Line table — [LIKELY] existence and stride, [UNKNOWN] full layout
 
 Searching for the real line name `"L1000"` (from the CSV) found 631
@@ -1918,8 +1950,8 @@ From GSQ files (log, sessions 22 and 23).
 - **True `+96` = 3 (`TEST`) -- [CONFIRMED]** on `S11` in `DB_804`. 5
   (`SPECIAL`) is **[CONFIRMED]** on the `P` lines of `DB_1302`.
 
-**Addendum (session 26):** the `+116` float64 is the line's **end fiducial**,
-not only `+1e32` -- see section 6.3j.
+**Addendum (session 26):** `+108` and `+116` are the line's map clip start and
+end, and `+116` is not only `+1e32` -- see section 6.3j.
 
 ### 6.3d The superuser anchor can match a freed record -- [CONFIRMED]
 
@@ -1978,7 +2010,7 @@ GSQ `DB_Mag_104146.gdb` (5.2 GB, the largest file read so far) is a further
 case of whole channels freed (section 6.1c): 12,429 (line, channel) blobs in
 6 channels are off the directory.
 
-### 6.3j Line types 1 and 4, the end fiducial, group lines, a populated EXT list
+### 6.3j Line types 1 and 4, the line map clip, group lines, a populated EXT list
 
 From files other agencies publish, found by Richard Scott's scan of 3,800
 public files (issue #11) and then read here.
@@ -1991,16 +2023,30 @@ public files (issue #11) and then read here.
   `GT801_Axis_Final_rev.gdb` (`R0`...`R2`, no data). That leaves no gap in
   `DB_LINE_TYPE_*` 0 to 6, but a line's letter does not decide its type
   (`D0` is 6 in `afgrav.gdb`, `R` lines are 4 here).
-- **True `+116` float64 = the line's end fiducial, `+108` its start -- [LIKELY]:**
-  Saskatchewan `North_Sheet.gdb` (83 MB, 41 lines): start and end equal the
-  lowest first and highest last fiducial over the line's channels on 41 of
-  41 lines (0 to 790, 0 to 760, 0 to 800...). `Database_final.gdb` (42 MB,
-  211 lines) sets them too, but to only 13 distinct pairs (70516 to 79081 on
-  `L11`, `L22`, `L30`...), each pair covering the data of every line that
-  carries it (211 of 211 inside) and not matching flight numbers. So the
-  pair bounds a line's data, and is exact only when the writer set it per
-  line. Unset (`+1e32`) on all other files read, including the 352 `R` lines
-  of `Kulyk_Lake...` and the lines of `Wollaston North - Grid A`.
+- **True `+108` and `+116` float64 = the line's map clip start and end --
+  [LIKELY]:** the vendor's published `GXDB.get_line_map_fid` /
+  `set_line_map_fid` describe "a line map clip fiducial", start and end;
+  "for full range, set Start Fid to `rMIN` and End Fid to `rMAX`", "for no
+  data, set Start and End Fids to `rDUMMY`", and gxpy gives `rMIN` = -0.9e32,
+  `rMAX` = 1.0e32, `rDUMMY` = -1.0e32. Those are the three sentinel
+  pairs found: -9e31 and +1e32 (the usual, "full range"), and -1e32 in both
+  (11 lines of `FREW.GDB`, "no data"). A clip set by a user explains all
+  three behaviors seen with a set interval:
+  - Saskatchewan `North_Sheet.gdb` (83 MB, 41 lines): equal to the line's
+    first and last fiducial on 41 of 41 (0 to 790, 0 to 760, 0 to 800...).
+  - `Database_final.gdb` (42 MB, 211 lines): 13 distinct pairs, each around
+    the data of every line carrying it (211 of 211; 70516 to 79081 on `L11`,
+    `L22`, `L30`...), not following flight numbers.
+  - Newfoundland `FREW.GDB` (1996, `024P0021`): 48 set lines, all inside the
+    data (`T9000`: 8 to 283 against channels running 0 to 399.9) and
+    matching no channel's range of non-dummy values, plus 11 lines at -1e32.
+  Unset on every other file read, including the 352 `R` lines of
+  `Kulyk_Lake...` and `Wollaston North - Grid A`. The link between the
+  vendor's call and these two on-disk fields rests on the sentinel values
+  and the three patterns, not on changing a clip in the vendor's software.
+  The earlier readings tried and dropped: the line's data extent (fails on
+  `FREW`), a per-flight range (7 flights, 13 pairs) and a channel's range of
+  valid values (no match on `FREW`).
 - **Group lines (category 200) -- [CONFIRMED]** to hold a class name from
   true `+84`, so a name longer than 12 characters reaches `+96` and past
   (`Addtional_Area` reads as "type" 24933). Section 3.2 already had the
@@ -2689,8 +2735,8 @@ all, and 1 and 2 of them respectively take one page *more* than raw. If
 the writer compressed only when it helped, those would be stored plain.
 
 **The cutoff is bracketed, not pinned.** In bytes of data, relative to the
-page size, over 49 files with compressed blobs (the GSQ batch of session 25
-included):
+page size, over 53 files with compressed blobs (the GSQ batch of session 25 and the
+other-agency files of session 26 included):
 
 | Page size | Largest plain | Smallest compressed | Cutoff lies in |
 |---|---|---|---|
