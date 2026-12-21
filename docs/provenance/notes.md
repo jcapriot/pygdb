@@ -1190,7 +1190,7 @@ exactly, across every administrative blob in the corpus, live and stale:
 | `__<n>` | `REG\0` | 1,109/623 | registry |
 | `__dbreg` | `REG\0` | 22/4 | registry |
 | `?\|IPJ_<X>:<Y>` | `IPJ\0` | 59/4 | projection |
-| `Database Extension Objects` | `EXT\0` | 22/14 | `LMSL` at `+96`; not decoded |
+| `Database Extension Objects` | `EXT\0` | 22/14 | `LMSL` at `+96`; not decoded (a populated list in section 6.3j) |
 | `__dbmeta` | `META` | 3/1 | vendor type library (section 6.8c) |
 | `Line Selection` | `ff ff ff ff` | 22/14 (+1 stale reading 0) | **one byte per line slot, not a bitmask**: exactly `lines_max` rounded up to a multiple of 4 bytes of `ff` from `+28`, that count being the blob's `+24` (1000, 2504 for 2500, 312 for 310, ...), on every live copy. **[LIKELY]** a per-line selected flag, all set |
 | `Display List` | a varying int32 | 22 files | `VV  ` framing; NUL-terminated channel names each followed by the channel's handle as ASCII (`GA_project_number\0 2600`, `lat\0 2070`, `Easting_AMGz55\0 2120`) -- **[LIKELY]** the displayed channels |
@@ -1918,6 +1918,9 @@ From GSQ files (log, sessions 22 and 23).
 - **True `+96` = 3 (`TEST`) -- [CONFIRMED]** on `S11` in `DB_804`. 5
   (`SPECIAL`) is **[CONFIRMED]** on the `P` lines of `DB_1302`.
 
+**Addendum (session 26):** the `+116` float64 is the line's **end fiducial**,
+not only `+1e32` -- see section 6.3j.
+
 ### 6.3d The superuser anchor can match a freed record -- [CONFIRMED]
 
 `DB_AGG_1164` has two `"SUPER"` records with `+84` = `0x10000` ahead of the
@@ -1974,6 +1977,41 @@ do not occur in the file, although it has `easting_gda2020` and
 GSQ `DB_Mag_104146.gdb` (5.2 GB, the largest file read so far) is a further
 case of whole channels freed (section 6.1c): 12,429 (line, channel) blobs in
 6 channels are off the directory.
+
+### 6.3j Line types 1 and 4, the end fiducial, group lines, a populated EXT list
+
+From files other agencies publish, found by Richard Scott's scan of 3,800
+public files (issue #11) and then read here.
+
+- **Line type 1 (`BASE`) -- [CONFIRMED]:** `B99` in WA `Albion Downs North
+  Final Gravity.gdb` and `P2015055_MPM_Mount_Ridley_Gravity.gdb`, with the
+  true `+92` number 99 (`0x63`) and `+96` = 1.
+- **Line type 4 (`TREND`) -- [CONFIRMED]:** the `R` lines of Saskatchewan
+  `Kulyk_Lake-CET_PS_THRESH_SKEL.gdb` and `_VEC.gdb` (`R1`...) and
+  `GT801_Axis_Final_rev.gdb` (`R0`...`R2`, no data). That leaves no gap in
+  `DB_LINE_TYPE_*` 0 to 6, but a line's letter does not decide its type
+  (`D0` is 6 in `afgrav.gdb`, `R` lines are 4 here).
+- **True `+116` float64 = the line's end fiducial, `+108` its start -- [LIKELY]:**
+  Saskatchewan `North_Sheet.gdb` (83 MB, 41 lines): start and end equal the
+  lowest first and highest last fiducial over the line's channels on 41 of
+  41 lines (0 to 790, 0 to 760, 0 to 800...). `Database_final.gdb` (42 MB,
+  211 lines) sets them too, but to only 13 distinct pairs (70516 to 79081 on
+  `L11`, `L22`, `L30`...), each pair covering the data of every line that
+  carries it (211 of 211 inside) and not matching flight numbers. So the
+  pair bounds a line's data, and is exact only when the writer set it per
+  line. Unset (`+1e32`) on all other files read, including the 352 `R` lines
+  of `Kulyk_Lake...` and the lines of `Wollaston North - Grid A`.
+- **Group lines (category 200) -- [CONFIRMED]** to hold a class name from
+  true `+84`, so a name longer than 12 characters reaches `+96` and past
+  (`Addtional_Area` reads as "type" 24933). Section 3.2 already had the
+  class name. WA `Osmand TEM.gdb` has zeros at `+104..+123` on its group
+  lines. `Addtional Area.gdb` reports nothing once group lines are skipped.
+- **`Database Extension Objects` with a member -- [CONFIRMED]** layout, meaning
+  [UNKNOWN]: 194-byte payload in Saskatchewan `Wollaston North - Grid A` and
+  `Grid B` (1.4 and 1.6 MB), the factory string
+  `geolib.dll:@hExtCreatS_LFDBEXT@20`, then an object of class `LFDBEXT`.
+  The two payloads differ in 16 bytes, four 4-byte ids (payload offsets 8,
+  40, 126 and 158), equal in pairs inside a file.
 
 ### 6.4 Actual channel data — [CONFIRMED] column-major layout, [UNKNOWN] indexing
 
@@ -2666,6 +2704,13 @@ page size, live or freed, is on the wrong side. With the 48-byte plain
 header a 1,000-byte blob needs two pages, so the rule is not "fits in one
 page", as first written above (`page_size - 48` = 976 is now ruled out as
 the cutoff). A fixed offset of -24 to -21 bytes satisfies both page sizes.
+
+Only one of 107 distinct sample files has a page size other than 1,024 (32,768,
+`AG106386_Northern Georgetown_Conductivity.gdb`), so the 32,768 row rests on it
+alone. gxpy's published source states no compression size threshold. It gives
+the page size as a power of 2 from 64 to 4,096 (`Geosoft_gdb.new`,
+`GXDB.create_comp`), which that file exceeds -- [CONFIRMED] as to what the
+source says; why the file differs is [UNKNOWN].
 
 **What this explains in section 6.5f.** Ten of the files that declare
 compression with no compressed data (`1210_Sep_18..21_2024_SMW`,

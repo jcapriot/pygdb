@@ -167,6 +167,10 @@ def _ext(payload_length: int):
     return make
 
 
+# A +104..+123 block that is none of the known fields: an end fiducial of 5e31.
+UNKNOWN_BLOCK = struct.pack("<fdd", 0.0, 0.0, 5.0e31)
+
+
 def _notices(fn):
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
@@ -265,9 +269,22 @@ def test_freed_user_slot_is_not_a_second_user(tmp_path):
 
 
 def test_line_type(tmp_path):
-    path = _write(tmp_path, line_types={"L10": 1})
+    path = _write(tmp_path, line_types={"L10": 7})
     (msg,) = _notices(lambda: _open(path))
-    assert "(line type)" in msg and "'L10': type 1" in msg
+    assert "(line type)" in msg and "'L10': type 7" in msg
+
+
+def test_group_line_class_name_is_not_a_line_type(tmp_path):
+    """A group line's class name runs past `+96` and `+104` when it is long
+    (Saskatchewan `Addtional_Area`, WA `Osmand TEM`), and is not a type."""
+    path = _write(
+        tmp_path,
+        line_categories={"L10": 200},
+        line_blocks={"L10": bytes(20)},
+    )
+    data = Path(path).read_bytes()
+    assert b"Addtional_Area" in data
+    assert _notices(lambda: _open(path)) == []
 
 
 def test_line_bearing_and_start_fiducial_are_known(tmp_path):
@@ -277,9 +294,48 @@ def test_line_bearing_and_start_fiducial_are_known(tmp_path):
 
 
 def test_line_block(tmp_path):
-    path = _write(tmp_path, line_blocks={"L10": bytes(20)})
+    path = _write(tmp_path, line_blocks={"L10": UNKNOWN_BLOCK})
     (msg,) = _notices(lambda: _open(path))
-    assert "(line record +104..+123)" in msg and "0" * 40 in msg
+    assert "(line record +104..+123)" in msg and UNKNOWN_BLOCK.hex() in msg
+
+
+def test_line_end_fiducial_is_known(tmp_path):
+    """+116 holds the line's end fiducial when the writer filled it in
+    (Saskatchewan `North_Sheet`, `Database_final`)."""
+    block = struct.pack("<fdd", -1.0e32, 0.0, 790.0)
+    path = _write(tmp_path, line_blocks={"L10": block})
+    assert _notices(lambda: _open(path)) == []
+
+
+def test_line_trend_type_is_known(tmp_path):
+    path = _write(tmp_path, line_types={"L10": 4})
+    assert _notices(lambda: _open(path)) == []
+
+
+def test_populated_extension_list_is_known(tmp_path):
+    """Two Saskatchewan files hold one `LFDBEXT` object, 194 bytes, with an
+    id that differs by file."""
+    from pygdb.unseen import EXT_LFDBEXT, EXT_LFDBEXT_IDS
+
+    def make_ext(ident: bytes):
+        payload = bytearray(EXT_LFDBEXT)
+        for i in EXT_LFDBEXT_IDS:
+            payload[i : i + 4] = ident
+
+        def make(blob_index):
+            blob = _blob(blob_index, b"EXT\x00", bytes(payload), 28)
+            struct.pack_into("<i", blob, 24, len(payload))
+            return bytes(blob)
+
+        return make
+
+    for ident in (b"\x6e\x29\x90\xe6", b"\x22\x17\xe0\x11"):
+        path = _write(
+            tmp_path,
+            admin=[(0, make_ext(ident))],
+            symbols={0: "Database Extension Objects"},
+        )
+        assert _notices(lambda: _open(path)) == []
 
 
 def test_projection_method_with_registry_text(tmp_path):
@@ -432,7 +488,7 @@ def test_report_blob_header_has_no_write_time(tmp_path):
 
 
 def test_notice_names_how_to_report(tmp_path):
-    path = _write(tmp_path, line_types={"L10": 1})
+    path = _write(tmp_path, line_types={"L10": 7})
     (msg,) = _notices(lambda: _open(path))
     assert "issues/new?template=unseen-feature.yml" in msg
     assert "pygdb.unseen_feature_report(" in msg and "python -m pygdb.report" in msg
@@ -469,7 +525,7 @@ def test_report_on_a_clean_file(tmp_path):
 
 def test_report_never_names_the_file(tmp_path):
     path = _write_named(
-        tmp_path, "AcmeMining_SecretProspect_2031.gdb", line_types={"L10": 1}
+        tmp_path, "AcmeMining_SecretProspect_2031.gdb", line_types={"L10": 7}
     )
     text = _report(path)
     assert "[line type]" in text
@@ -499,7 +555,7 @@ def test_report_channel_details(tmp_path):
 
 
 def test_report_line_details(tmp_path):
-    text = _report(_write(tmp_path, line_blocks={"L10": bytes(20)}))
+    text = _report(_write(tmp_path, line_blocks={"L10": UNKNOWN_BLOCK}))
     assert "[line record +104..+123]" in text and "line 'L10' record:" in text
     assert "+0000  " + b"L10".hex(" ") in text  # the true record begins with its name
 
@@ -548,7 +604,7 @@ def test_report_lists_everything_and_leaves_notices_alone(tmp_path):
     report doesn't use up a notice either."""
     path = _write(
         tmp_path,
-        line_types={"L10": 1},
+        line_types={"L10": 7},
         admin=[(0, _ext(120))],
         symbols={0: "Database Extension Objects"},
     )
@@ -570,14 +626,14 @@ def test_report_runs_with_notices_turned_off(tmp_path, monkeypatch):
 
 
 def test_report_command_line(tmp_path, capsys):
-    path = _write(tmp_path, line_types={"L10": 1})
+    path = _write(tmp_path, line_types={"L10": 7})
     assert report_main([path]) == 0
     out = capsys.readouterr().out
     assert out.startswith("pygdb unseen-feature report") and "[line type]" in out
 
 
 def test_once_per_file(tmp_path):
-    path = _write(tmp_path, line_types={"L10": 1})
+    path = _write(tmp_path, line_types={"L10": 7})
     assert len(_notices(lambda: _open(path))) == 1
     assert _notices(lambda: _open(path)) == []
 
@@ -585,7 +641,7 @@ def test_once_per_file(tmp_path):
 def test_environment_variable_turns_notices_and_scan_off(tmp_path, monkeypatch):
     path = _write(
         tmp_path,
-        line_types={"L10": 1},
+        line_types={"L10": 7},
         admin=[(0, _ext(120))],
         symbols={0: "Database Extension Objects"},
     )
@@ -599,7 +655,7 @@ def test_environment_variable_turns_notices_and_scan_off(tmp_path, monkeypatch):
 
 
 def test_warnings_filter_silences_notices(tmp_path):
-    path = _write(tmp_path, line_types={"L10": 1})
+    path = _write(tmp_path, line_types={"L10": 7})
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         warnings.simplefilter("ignore", GDBUnseenFeatureWarning)

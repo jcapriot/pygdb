@@ -92,7 +92,7 @@ from the start of the file.
 | 32 | int32 | `cache` — number of slots at the end of the blob directory (§2.2), which hold the free list of superseded blobs | **[LIKELY]** | 100 in most files, matching the vendor's documented `GXDB` default (`cache=100`); larger in others (500, 1000, 2500, 3750, 5000, 10000). The directory array is exactly `word 44 = word 60 + cache` slots of 6 bytes. |
 | 36 | int32 | `lines_max` — line-table capacity | **[CONFIRMED]** | Equals word 88 in 23 of 23 files, and word 48 == `lines_max` × `chans_max` in 23 of 23. |
 | 40 | int32 | `users_max` — user-table capacity | **[CONFIRMED]** | Equals word 96 in 23 of 23 files. |
-| 100 | int32 | `page_size` — the paging stride used elsewhere in the file (§5, §6) | **[LIKELY]**, but strongly corroborated | Matches the documented normal value (1024) in most real files; the compressed files seen use larger values (e.g. 32768), which independently turned out to be the real on-disk paging stride for those files (§6) — strong indirect confirmation. |
+| 100 | int32 | `page_size` — the paging stride used elsewhere in the file (§5, §6) | **[LIKELY]**, but strongly corroborated | 1,024 in 106 of 107 sample files, compressed or not. The one exception is a compressed file with 32,768, which independently turned out to be its real on-disk paging stride (§6) — strong indirect confirmation. |
 | 104 | int32 | `index_size` — the size in bytes of everything up to the end of the symbol tables (vendor `DB_INFO_INDEX_SIZE`) | **[CONFIRMED]** | Exactly `channel_table_start + (chans_max + users_max) × 128 + 8` in 23 of 23 files; the blob region then starts at the next page boundary (offset 108). (It was earlier read as *close to but not exactly on* the end of the symbol tables: the missing piece is the 8 trailing bytes.) |
 | 108 | int32 | `blob_start_page` — the **page number** where the blob/data region begins | **[CONFIRMED]** | Multiply by `page_size` (offset 100) to get the absolute byte offset of the very first blob header. Verified exactly on 16+ real files across every compression mode (§6.3). |
 | 112 | int32 | Number of pages in the blob region | **[CONFIRMED]** | Equals `file_size / page_size − blob_start_page` in 23 of 23 files (also the sum of every blob's `n_pages`, where checked). |
@@ -178,7 +178,7 @@ the directory (§2.2) gives its location. The names are:
   |---|---|---|
   | `__<n>`, `__dbreg` | `REG\0` | registry (§9) |
   | `?\|IPJ_<X>:<Y>` | `IPJ\0` | projection (§8) |
-  | `Database Extension Objects` | `EXT\0` | **an empty list** -- one member (code `LMSL`) with no content, identical in every file (payload always 80 bytes, ending at `+108`). Bytes after `+108` are leftovers |
+  | `Database Extension Objects` | `EXT\0` | **a list of extension objects** -- **empty** in every file but two: one member (code `LMSL`) with no content, payload 80 bytes ending at `+108`, bytes after that leftovers. Two Saskatchewan files (`Wollaston North - Grid A` and `B`) hold one populated member, payload 194 bytes: the factory string `geolib.dll:@hExtCreatS_LFDBEXT@20` and an object of class `LFDBEXT`, identical apart from four 4-byte ids (`+8`, `+40`, `+126`, `+158` of the payload; each pair repeats in a file, differs between files). **[CONFIRMED]** layout, **[UNKNOWN]** meaning |
   | `__dbmeta` | `META` | a typed metadata tree, zlib-compressed (§9) |
   | `Line Selection` | (payload bytes) | **one byte per line slot**: `lines_max` rounded up to a multiple of 8 bytes of `ff` from `+28` (that count is the blob's `+24`), in every file. There is no tag: the `ff ff ff ff` seen at `+44` is line-selection bytes 16-19, and when the payload is shorter than 16 bytes (`lines_max = 10`, payload 16), `+44` lies beyond it and holds leftovers. **[LIKELY]** a per-line selected flag, all lines selected |
   | `Display List` | (the object frame's length) | a bare VV of fixed-width strings (§9): records of 82 or 130 bytes, each a channel name, NUL, the channel's handle as decimal text (`lat\0` `2070`). **[CONFIRMED]** layout on every instance; the handle identifies the channel and the name is a cached label (renamed channels keep the old name). **[LIKELY]** the channels shown in the spreadsheet view |
@@ -391,9 +391,9 @@ notes.md` §6.3b) resolved most of what was previously `[UNKNOWN]`.
 
 | Rel. offset | Type | Field | Status |
 |---|---|---|---|
-| `+0` | int32 | **Previous line's type** — true `+96` of the previous record (§2.1): `DB_LINE_TYPE_*`, `0` = `NORMAL` on every `"L"` line, `2` = `TIE` on every `"T"` line, 5,003 of 5,003 once read against the right line; `6` = `RANDOM` on the `"D"` line of `afgrav.gdb` | **[CONFIRMED]** |
+| `+0` | int32 | **Previous line's type** — true `+96` of the previous record (§2.1): `DB_LINE_TYPE_*`, `0` = `NORMAL` on every `"L"` line, `2` = `TIE` on every `"T"` line, 5,003 of 5,003 once read against the right line; `6` = `RANDOM` on the `"D"` line of `afgrav.gdb`; `1` = `BASE` on `"B99"` in two Western Australian files; `4` = `TREND` on the `"R"` lines of three Saskatchewan files. A line's letter does not fix its type. Not read on a group line (category `200`), where this position holds part of the class name | **[CONFIRMED]** |
 | `+4` | int32 | **Previous line's flight number** (true `+100`) — mostly `0`; where it varies, adjacent line pairs share values; no independent ground truth | **[LIKELY]** |
-| `+8` | 20 bytes | Previous line's true `+104..+123`, three fields: float32 at `+104`, the line **bearing** in degrees (unset `-1e32`); float64 at `+108`, the line's **start fiducial** (unset `-9×10^31`); float64 at `+116`, only seen as `+1e32` | bearing **[CONFIRMED]**, start fiducial **[LIKELY]**, last **[UNKNOWN]** (`provenance/notes.md` §6.3c) |
+| `+8` | 20 bytes | Previous line's true `+104..+123`, three fields: float32 at `+104`, the line **bearing** in degrees (unset `-1e32`); float64 at `+108`, the line's **start fiducial** (unset `-9×10^31`); float64 at `+116`, the **end fiducial** (unset `+1e32`, the usual value) | bearing **[CONFIRMED]**, start and end fiducials **[LIKELY]**: they bound the line's data, and equal its first and last fiducial on all 41 lines of `North_Sheet` (`provenance/notes.md` §6.3c, §6.3j) |
 | `+28` | int32 | **Previous line's version** (true `+124`) — the number after the dot in a repeat-line name: `1` for each of the 9 `.1` lines, `0` for every other line, 5,003 of 5,003 | **[CONFIRMED]** |
 | `+32` | up to 64 bytes | NUL-padded line name (note: **not** at `+8` the way channel names are — line records reserve more leading fields) | **[CONFIRMED]** |
 | `+96` | 12 bytes | Always exactly zero, 5,003 of 5,003 | **[CONFIRMED]** reserved/unused |
@@ -1548,9 +1548,10 @@ a user can report it (`pygdb.unseen`):
 - The user-record path (§3.3): why 11 files have none, and whether the
   3 characters hidden under the user name are an ellipsis. (Its layout
   and truncation rule are now decoded.)
-- The line record's float64 at true `+116` (§3.2): only ever `+1e32`. (The
-  bearing and start fiducial before it are decoded, and the fields around
-  them are the previous line's type, flight and version, §2.1.)
+- The line record's start and end fiducials (true `+108` and `+116`, §3.2):
+  what sets them, and why `Database_final` shares one pair among several
+  lines. (The bearing before them is decoded, and the fields around them
+  are the previous line's type, flight and version, §2.1.)
 - Reserved/administrative blobs with out-of-range line numbers and a
   constant `4670802` in place of a valid type code (§6.4) — the
   constant itself is now explained (it is the object's own `"REG\0"`/

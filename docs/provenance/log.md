@@ -4608,3 +4608,36 @@ directory lists 12,429 (line, channel) blobs in 6 channels as not live
 (`GR1_NL`, `GR2_NL`, `RADAR_L`, `SRTM`, `TF1_ML_1VD` and one more), another
 case of whole channels freed (notes 6.1c).
 
+Page sizes over the 107 distinct sample `.gdb` files (int32 @100): 1,024 in 106
+(35 `comp_level` 0, 62 at 1, 9 at 2) and 32,768 in one,
+`AG106386_Northern Georgetown_Conductivity.gdb` (level 2). Read gxpy's published
+source for anything on the plain/compressed cutoff (`gxpy/gdb.py`,
+`gxapi/GXDB.py`, `gxapi/__init__.py`, and the files a GitHub code search matched):
+no size threshold appears. `Geosoft_gdb.new` and `GXDB.create_comp` give the page
+size as a power of 2 from 64 to 4,096, normally 1,024, so the 32,768 file is
+outside the documented range. `Geosoft_gdb.new` puts the most compressed data
+for one channel on one line at `page_size * 65534`.
+
+## Session 26 -- Richard's scan of public databases from other agencies (2026-12-20)
+
+Richard posted five findings from 3,800 public `.gdb` files (Saskatchewan,
+Western Australia and others) on issue #11. His files with a direct public
+URL were downloaded here (about 190 MB, outside the repository) and read.
+
+- Line type 4 is real on three Saskatchewan files (`R` lines), type 1 on two
+  WA files (`B99`). Both were added to the seen types (notes 6.3j).
+- A group line's class name reaches past `+96` when it is long, so the line
+  type read there is text. Fixed in the notice, not the data (the class name
+  is in section 3.2 already).
+- His Pattern A is the line's end fiducial: `North_Sheet.gdb` matches 41 of 41
+  lines for both start and end. Pattern B (`Database_final.gdb`) is a range
+  shared by several lines, containing all 211 lines' data. A guess that the
+  pair is per-flight did not hold (7 flights, 13 pairs).
+- The populated extension list (`Wollaston North` Grid A and B) is the same
+  194 bytes apart from four ids.
+- `Addtional Area.gdb` and `Osmand TEM.gdb` show nothing once group lines are
+  skipped (`Osmand TEM`'s two group lines hold `TARGETS` and zeros at
+  `+104..+123`). Not downloaded: `Amisk_Project_2010&2017_Final_Mag_Data`,
+  the Saskatchewan files he names without a URL, and the rest of his 86
+  hits. `Database_final.gdb` took three resumed downloads from a slow server.
+
