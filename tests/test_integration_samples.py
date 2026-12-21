@@ -1182,7 +1182,7 @@ def _line_fiducial_range(db, line):
         try:
             start, step = db.fiducial(line.name, channel)
             n = len(db.read(line.name, channel))
-        except Exception:  # noqa: BLE001 -- a channel with no data on this line
+        except Exception:  # noqa: BLE001, S112 -- a channel with no data on this line
             continue
         if n == 0:
             continue

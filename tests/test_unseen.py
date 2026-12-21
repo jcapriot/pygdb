@@ -342,7 +342,7 @@ def test_populated_extension_list_is_known(tmp_path):
             admin=[(0, make_ext(ident))],
             symbols={0: "Database Extension Objects"},
         )
-        assert _notices(lambda: _open(path)) == []
+        assert _notices(lambda path=path: _open(path)) == []
 
 
 def test_projection_method_with_registry_text(tmp_path):
