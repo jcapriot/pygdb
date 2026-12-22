@@ -710,3 +710,64 @@ def test_environment_variable_values(monkeypatch, value):
 
     monkeypatch.setenv("PYGDB_UNSEEN_FEATURE_NOTICES", value)
     assert not unseen._enabled()
+
+
+# -- the plain/compressed size cutoff ------------------------------------------
+# gs_type_code 5 is float64 (8 bytes a row), so row_count * 8 is the data size.
+
+
+def _sized(cls, size, index=7):
+    return _header(reserved_200=cls, row_count=size // 8, blob_index=index)
+
+
+def test_cutoff_blobs_at_the_known_bracket_are_not_noticed(tmp_path):
+    path = _write(tmp_path)
+    blobs = [_sized(200, 1000, 1), _sized(202, 1008, 2)]
+    assert unseen._find_cutoff(path, blobs, 1024) == []
+
+
+def test_cutoff_is_not_checked_without_compressed_blobs(tmp_path):
+    path = _write(tmp_path)
+    assert unseen._find_cutoff(path, [_sized(200, 1008)], 1024) == []
+    assert unseen._find_cutoff(path, [_sized(200, 1008)], 4096) == []
+
+
+def test_compressed_blob_below_the_cutoff_bracket_is_noticed(tmp_path):
+    path = _write(tmp_path)
+    blobs = [_sized(202, 1008, 1), _sized(202, 992, 2)]
+    (finding,) = unseen._find_cutoff(path, blobs, 1024)
+    assert finding.feature == "compression cutoff"
+    assert "blob 2: compressed, 992 bytes" in finding.evidence
+    assert "blob 1" not in finding.evidence
+
+
+def test_plain_blob_above_the_cutoff_bracket_is_noticed(tmp_path):
+    path = _write(tmp_path)
+    blobs = [_sized(202, 1008, 1), _sized(200, 1008, 2)]
+    (finding,) = unseen._find_cutoff(path, blobs, 1024)
+    assert "blob 2: plain, 1008 bytes" in finding.evidence
+
+
+def test_blob_inside_the_cutoff_gap_is_noticed(tmp_path):
+    path = _write(tmp_path)
+    # 1,002 is no whole number of float64 rows, so use 1-byte text rows
+    blobs = [
+        _sized(202, 1008, 1),
+        _header(gs_type_code=-1, row_count=1002, blob_index=2),
+    ]
+    (finding,) = unseen._find_cutoff(path, blobs, 1024)
+    assert "blob 2: plain, 1002 bytes" in finding.evidence
+
+
+def test_cutoff_with_an_unlisted_page_size_is_noticed(tmp_path):
+    path = _write(tmp_path)
+    blobs = [_sized(202, 1008, 1), _sized(200, 8, 2)]
+    (finding,) = unseen._find_cutoff(path, blobs, 4096)
+    assert "page size 4096 has no cutoff bracket yet" in finding.evidence
+
+
+def test_cutoff_notice_reaches_the_reader(tmp_path):
+    path = _write(tmp_path)
+    blobs = [_sized(202, 1008, 1), _sized(202, 992, 2)]
+    (msg,) = _notices(lambda: unseen.check_blobs(path, blobs, 1024))
+    assert "(compression cutoff)" in msg and "blob 2" in msg

@@ -1406,6 +1406,15 @@ four IPJ objects:
 | `*GRS 1980 / *bas_polar` | 14 | same | -- |
 | `WGS 84 / *Weddel_lamb` | 3 | `-82, -78, -80, -81, -, 26501, 1977093, -` | -- |
 
+- **A third Lambert object (session 27)**, in the Quebec SIGEOM database
+  `GM75253_Mag_OML_BL6.gdb` (downloaded after Richard's report): `NAD83 / Quebec
+  Lambert`, method 3, slots `60, 46, 44, -68.5, -, 0, 0, -`, which is the
+  published definition of EPSG:32198 (parallels 60 and 46 N, origin 44 N, central
+  meridian 68.5 W, no false easting or northing). It fits the slot order above
+  with no change. Richard reports the same for `RGF93 / Lambert 93` in two French
+  BRGM files (parallels 49 and 44, origin 46.5, meridian 3, easting 700,000,
+  northing 6,600,000); those files are not downloaded (540 MB compressed), so
+  that one is his reading.
 - **Polar Stereographic** fills the same slots as Transverse Mercator,
   in text order. The BAS catalogue record states "Polar Stereographic
   coordinate (m). Standard parallel -71", which names slot 0.
@@ -1997,6 +2006,17 @@ it. `DB_500.gdb` from the same batch follows the rule exactly (1,627 = 1,627
 with a full free list) despite 10,866 further non-blob pages, so word 116
 does not count all dead space.
 
+Two Quebec SIGEOM databases (session 27) are the reverse case: word 116 is 0
+but blobs sit unreferenced. `GM75247_2024_L-0.gdb` has 208 blobs (755 pages)
+and `GM75247_2025_L2200E.gdb` 355 (2,170 pages) that no data or registry slot
+and no free-list entry names, with a free list that has room. All of them lie
+after the last live blob, none shares a blob index with a live blob, and their
+indexes fall in 11 and 18 line slots (the one-line file's own line is a single slot). The other 29 `GM75247_*` files follow the rule exactly (0 = 0), and so
+does `GM75253_Mag_OML_BL6.gdb` (126 = 126). **[LIKELY]** these are the data of
+other lines left over from a larger source database when a one-line file was
+cut from it, and word 116 does not count them. **[UNKNOWN]** why only 2 of 31
+carry them.
+
 ### 6.3i A database with no `__dbreg` -- [CONFIRMED]
 
 GSQ `DB_Rad_104146.gdb` (50 channels, 3,000 line slots, 24 channels, 2,564
@@ -2005,6 +2025,12 @@ Extension Objects`, 24 `__<n>` channel registries, `ATLAS.GDB.LASTACCESSED`
 and two `GRIDGEN_BLOB_*` entries. The bytes `__dbreg`, `IPJ\0` and `_PJ_`
 do not occur in the file, although it has `easting_gda2020` and
 `northing_gda2020` channels. A database registry is therefore optional.
+
+The 31 Quebec SIGEOM IP databases `GM75247_*` (session 27) are 31 more: 25
+blob symbols each (`Line Selection`, `Display List`, `Database Extension
+Objects` and 22 `__<n>` registries, `__1301` and `__2300` to `__2320`), no
+`__dbreg`, and no IPJ object. `GM75253_Mag_OML_BL6.gdb`, from the same agency,
+has both. **[CONFIRMED]** on 31 of 31.
 
 GSQ `DB_Mag_104146.gdb` (5.2 GB, the largest file read so far) is a further
 case of whole channels freed (section 6.1c): 12,429 (line, channel) blobs in
@@ -2069,15 +2095,28 @@ public files (issue #11) and then read here.
   (string length 107 instead of 34), so every later offset moves by 73. The
   two files are identical apart from the ids (payload offsets 8, 40, 199 and
   231), which again repeat in pairs (container and member).
-- **What goes with it -- [LIKELY] a correlation, [GUESS] a cause.** All five
-  files are DC resistivity / IP surveys with the wide `IP` array channel and
-  its registry keys (`NWINDOWS`, `DELAY`, `DOMAIN`, `IPT0..`, `PLABEL`). Of the
-  1,045 files that opened, 27 have those keys: 5 have the populated list, 21
-  the empty one, 1 no extension object, and none of the other 1,018 has the
-  populated list. The 21 empty ones carry the same channel names (`Vp`,
-  `Type`, `IP`, `IP_Avg`, `MF`, `ResCalc`, ...), so the channels do not decide
-  it. Something else in how the file was made does, and I haven't found it.
-- Not covered: the 1,092 files over 4 MB (140 GB). Richard counts 6 files and
+- **What goes with it -- [LIKELY] a correlation with DC/IP surveys, [GUESS] a
+  cause.** In the Saskatchewan scan all five files are DC resistivity / IP
+  surveys with the wide `IP` array channel and its registry keys (`NWINDOWS`,
+  `DELAY`, `DOMAIN`, `IPT0..`, `PLABEL`). Of the 1,045 files that opened, 27
+  have those keys: 5 have the populated list, 21 the empty one, 1 no extension
+  object, and none of the other 1,018 has the populated list. The 21 empty ones
+  carry the same channel names (`Vp`, `Type`, `IP`, `IP_Avg`, `MF`, `ResCalc`,
+  ...), so the channels do not decide it.
+- **Quebec SIGEOM, `GM75247` (Richard's report; downloaded by range request
+  from `GM75247ADN001.zip`) -- [CONFIRMED].** All 31 `.gdb` members (11 from
+  2024, 20 from 2025, 1.7 to 4.1 MB, one line each, 21 channels) carry the
+  267-byte list with all four ids zero, and open with no notice. They have no
+  IP window keys, so the array keys are not what the list goes with. The
+  one other Quebec database, `GM75253_Mag_OML_BL6` (a magnetic survey),
+  has the empty list. So the ids can be zero (Saskatchewan: all different from
+  zero), and a populated list has so far only been seen in DC/IP databases.
+  What writes it is still [UNKNOWN].
+- Richard's byte dump of the Quebec payload (his comment on issue 11) is
+  identical to ours with the ids zeroed, 267 bytes of 267, before any file was
+  downloaded.
+- Not covered by the Saskatchewan scan: the 1,092 files over 4 MB (140 GB);
+  see the follow-up scan in the log. Richard counts 6 files in Saskatchewan and
   names two.
 
 ### 6.4 Actual channel data — [CONFIRMED] column-major layout, [UNKNOWN] indexing
@@ -2756,12 +2795,13 @@ all, and 1 and 2 of them respectively take one page *more* than raw. If
 the writer compressed only when it helped, those would be stored plain.
 
 **The cutoff is bracketed, not pinned.** In bytes of data, relative to the
-page size, over 53 files with compressed blobs (the GSQ batch of session 25 and the
-other-agency files of session 26 included):
+page size, over 86 files with compressed blobs (the GSQ batch of session 25, the
+other-agency files of session 26 and the Quebec files of session 27 included):
 
 | Page size | Largest plain | Smallest compressed | Cutoff lies in |
 |---|---|---|---|
 | 1,024 | 1,000 (page - 24) | 1,004 (page - 20) | page - 24 .. page - 21 |
+| 2,048 | 1,878 (page - 170) | 2,152 (page + 104) | page - 170 .. page + 103 |
 | 32,768 | 31,664 (page - 1,104) | 32,788 (page + 20) | page - 1,104 .. page + 19 |
 
 The 1,000-byte plain blobs are in `DB_1072_N_rad`, `DB_Rad_1076` and
@@ -2770,11 +2810,17 @@ The 1,000-byte plain blobs are in `DB_1072_N_rad`, `DB_Rad_1076` and
 page size, live or freed, is on the wrong side. With the 48-byte plain
 header a 1,000-byte blob needs two pages, so the rule is not "fits in one
 page", as first written above (`page_size - 48` = 976 is now ruled out as
-the cutoff). A fixed offset of -24 to -21 bytes satisfies both page sizes.
+the cutoff). A fixed offset of -24 to -21 bytes satisfies all three page sizes. The 2,048
+file (`GM75253_Mag_OML_BL6`, comp_level 1, 4,104 compressed and 156 plain
+data blobs) predicts a cutoff of 2,024 to 2,027 under that rule and 2,001 to
+2,007 as a fraction of the page, both inside its bracket, which is too wide to
+separate them. At the 1,024 page the 31 Quebec IP files add compressed blobs
+(smallest 1,013, in `GM75247_2025_L2200E`) but none between 1,001 and 1,003.
 
-Only one of 107 distinct sample files has a page size other than 1,024 (32,768,
-`AG106386_Northern Georgetown_Conductivity.gdb`), so the 32,768 row rests on it
-alone. gxpy's published source states no compression size threshold. It gives
+Only two of 152 distinct sample files have a page size other than 1,024 (32,768,
+`AG106386_Northern Georgetown_Conductivity.gdb`, and 2,048,
+`GM75253_Mag_OML_BL6.gdb`), so each of those rows rests on one file. 2,048 is
+inside the range gxpy gives; 32,768 is not. gxpy's published source states no compression size threshold. It gives
 the page size as a power of 2 from 64 to 4,096 (`Geosoft_gdb.new`,
 `GXDB.create_comp`), which that file exceeds -- [CONFIRMED] as to what the
 source says; why the file differs is [UNKNOWN].

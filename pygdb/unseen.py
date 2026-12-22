@@ -198,6 +198,16 @@ EXT_LFDBEXT_MANGLED = bytes.fromhex(
 # blobs in the corpus are administrative (100), plain data (200) or
 # compressed data (202).
 BLOB_CLASSES_SEEN = frozenset({100, 200, 202})
+# Where a file's blobs switch from plain to compressed (docs/spec.md section
+# 6.5g, still [UNKNOWN]). Per page size: (largest plain data size seen,
+# smallest compressed data size seen), in bytes, over every file with
+# compressed blobs. The cutoff lies somewhere between the two. A blob in
+# that gap, or one on the wrong side of it, narrows the range.
+COMPRESSION_BRACKETS = {
+    1024: (1000, 1004),
+    2048: (1878, 2152),
+    32768: (31664, 32788),
+}
 # A data blob's fiducial pair only has to decode: increments of 1.0, 0.33,
 # 0.125 and 0.1 are all real. It may also be left unset.
 
@@ -269,10 +279,68 @@ def _blob_header_dump(path: str, blob) -> str:
     )
 
 
-def _find_blobs(path: str, blobs: Iterable) -> list[Finding]:
+def _data_size(blob) -> int | None:
+    """A data blob's uncompressed size in bytes (rows times the type's
+    width), or None where the header tail doesn't give one."""
+    import numpy as np
+
+    from .gdb_reader import GS_TYPE_NUMPY_DTYPE
+
+    code = blob.gs_type_code
+    if code < 0:
+        width = -code
+    else:
+        dtype = GS_TYPE_NUMPY_DTYPE.get(code)
+        if dtype is None:
+            return None
+        width = np.dtype(dtype).itemsize
+    return blob.row_count * width if blob.row_count > 0 else None
+
+
+def _find_cutoff(path: str, blobs: list, page_size: int | None) -> list[Finding]:
+    """A blob that narrows the plain/compressed cutoff, in a file that has
+    compressed blobs (a file with only plain blobs says nothing about it)."""
+    if page_size is None:
+        return []
+    sized = [(b, _data_size(b)) for b in blobs if b.reserved_200 in (200, 202)]
+    sized = [(b, n) for b, n in sized if n is not None]
+    if not any(b.reserved_200 == 202 for b, _ in sized):
+        return []
+    bracket = COMPRESSION_BRACKETS.get(page_size)
+    if bracket is None:
+        hits = sized[:_MAX_LISTED]
+        note = f"page size {page_size} has no cutoff bracket yet"
+    else:
+        lo, hi = bracket
+        hits = [
+            (b, n)
+            for b, n in sized
+            if (b.reserved_200 == 200 and n > lo) or (b.reserved_200 == 202 and n < hi)
+        ]
+        note = f"page size {page_size}: plain up to {lo} bytes, compressed from {hi} so far"
+    if not hits:
+        return []
+    kind = {200: "plain", 202: "compressed"}
+    return [
+        Finding(
+            "compression cutoff",
+            "; ".join(
+                f"blob {b.blob_index}: {kind[b.reserved_200]}, {n} bytes"
+                for b, n in hits[:_MAX_LISTED]
+            )
+            + f" ({note})",
+            "\n".join(_blob_header_dump(path, b) for b, _ in hits[:_MAX_LISTED]),
+        )
+    ]
+
+
+def _find_blobs(
+    path: str, blobs: Iterable, page_size: int | None = None
+) -> list[Finding]:
     # gdb_reader imports this module, so it can only be imported here.
     from .gdb_reader import GS_TYPE_NAMES
 
+    blobs = list(blobs)
     classes, plain, compressed = [], [], []
     for blob in blobs:
         cls = blob.reserved_200
@@ -327,16 +395,18 @@ def _find_blobs(path: str, blobs: Iterable) -> list[Finding]:
                 "\n".join(_blob_header_dump(path, b) for b in compressed[:_MAX_LISTED]),
             )
         )
+    findings.extend(_find_cutoff(path, blobs, page_size))
     return findings
 
 
-def check_blobs(path: str, blobs: Iterable) -> None:
+def check_blobs(path: str, blobs: Iterable, page_size: int | None = None) -> None:
     """Notice blob headers unlike every blob seen: a class other than 100,
-    200 or 202, or a data blob whose fiducial pair neither decodes nor is
-    unset."""
+    200 or 202, a data blob whose fiducial pair neither decodes nor is
+    unset, or (given `page_size`) a blob that narrows the plain/compressed
+    size cutoff."""
     if not _enabled():
         return
-    _emit(path, _find_blobs(path, blobs))
+    _emit(path, _find_blobs(path, blobs, page_size))
 
 
 def _find_users(data: bytes, user_table_start: int, users_max: int) -> list[Finding]:

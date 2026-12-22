@@ -4684,3 +4684,32 @@ objects with the factory named by its decorated C++ name (notes 6.3j). All five
 are DC/IP surveys, but 21 other IP files carry the empty list, so the survey
 type alone doesn't decide it. The reader now accepts both forms up to their
 ids. Not done: the 1,092 files over 4 MB.
+
+## Session 27 -- the 267-byte extension list again, and a 2,048-byte page (2026-12-21)
+
+Richard's next comment on issue 11 had the 267-byte list too, in 8 Quebec SIGEOM
+IP databases. His byte dump matches our template exactly (ids zero), before any
+file was downloaded. I then fetched all 31 `.gdb` members of that ZIP
+(`GM75247ADN001.zip`) and the one in `GM75253ADN001.zip` by HTTP range request
+(8 MB and 38 MB, not the whole 245 MB and 33 MB archives). All 31 IP databases
+carry the 267-byte list with four zero ids, and no IP window keys, so the array
+keys are not what the list goes with (notes 6.3j). The magnetic database
+`Mag_OML_BL6` has the empty list, and is the first file with a **2,048-byte page**
+(compressed, 4,104 compressed blobs). Its bracket on the compression cutoff is
+1,878 plain to 2,152 compressed (notes 6.5g): consistent with both candidate
+rules, too wide to separate them. It also holds `NAD83 / Quebec Lambert` read
+from our own slots, matching EPSG:32198 (notes 6.2 projections). France BRGM
+(two Lambert 93 files, 540 MB compressed) not downloaded.
+
+Two corpus tests then failed on the Quebec files, which is a finding of its own
+(notes 6.3h, 6.3i). All 31 IP databases have no `__dbreg` and no IPJ object. And
+word 116 reads 0 in `GM75247_2024_L-0` and `GM75247_2025_L2200E` although 755 and
+2,170 pages of blobs follow the last live blob with no slot and no free-list
+entry. They share no blob index with a live blob and belong to other line slots,
+so I read them as leftovers of the larger database the one-line files were cut
+from. The other 29 files and `Mag_OML_BL6` follow the rule. Both tests now list
+these files as known cases.
+
+Started the scan of the 1,092 Saskatchewan files over 4 MB (headers and
+administrative blobs only, two workers), recording page size, compression level
+and the extension list per file.

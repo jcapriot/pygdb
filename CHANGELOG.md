@@ -28,6 +28,8 @@ from there.
 ### Added
 
 - `BlobHeader.fid_unset`.
+- An unseen-feature notice for a blob that narrows the plain/compressed size cutoff,
+  in a file that has compressed blobs. None of the 86 known files trigger it.
 
 ## [0.5.0] - 2026-12-12
 
