@@ -163,9 +163,13 @@ IPJ_MEMBER_TAILS = {
 }
 # The `Database Extension Objects` payload length (+24), 49 of 49 files.
 EXT_PAYLOAD_LENGTH = 80
-# The one populated list seen: a single `LFDBEXT` object made by the factory
-# `geolib.dll:@hExtCreatS_LFDBEXT@20`, 194 bytes, in 2 files. Its four 4-byte
-# ids (each pair repeats within a file, differs between files) are zeroed here.
+# The populated lists seen: a single `LFDBEXT` object, in 5 files (4 distinct,
+# all DC resistivity / IP surveys). It comes in two forms that differ only in
+# how the factory is named: `geolib.dll:@hExtCreatS_LFDBEXT@20` (194 bytes, the
+# two Wollaston North files) or the same function's full C++ decorated name
+# `geolib.dll:?hExtCreatS_LFDBEXT@@YAPAU...` (267 bytes, 3 files from two other
+# Saskatchewan surveys). Each form holds two 4-byte ids, each repeated in the
+# container and its member (the ids differ between files). They are zeroed here.
 EXT_LFDBEXT_LENGTH = 194
 EXT_LFDBEXT_IDS = (8, 40, 126, 158)
 EXT_LFDBEXT = bytes.fromhex(
@@ -176,6 +180,19 @@ EXT_LFDBEXT = bytes.fromhex(
     "0000010000004c464442455854000000000000000000ff00e11e0c0000000000"
     "00000100000000000000000000000000000000000000001accff4c4445580000"
     "0000"
+)
+EXT_LFDBEXT_MANGLED_LENGTH = 267
+EXT_LFDBEXT_MANGLED_IDS = (8, 40, 199, 231)
+EXT_LFDBEXT_MANGLED = bytes.fromhex(
+    "ff00f00feb000000000000000100000045585400000000000000000000000000"
+    "ff00e11ecb000000000000000100000000000000000000000000000000000000"
+    "001accff4c4d534c00000000010000006b00000067656f6c69622e646c6c3a3f"
+    "684578744372656174535f4c46444245585440405941504155685f4c46444245"
+    "58544040504155685f626640405041585041554558545f46554e435340405041"
+    "554558545f53455249414c5f46554e4353404050415036415831405a405a00ff"
+    "00f00f2c00000000000000010000004c464442455854000000000000000000ff"
+    "00e11e0c00000000000000010000000000000000000000000000000000000000"
+    "1accff4c44455800000000"
 )
 # Blob header class (+20, docs/spec.md section 6.3): 142,948 of 142,948 live
 # blobs in the corpus are administrative (100), plain data (200) or
@@ -406,14 +423,20 @@ def check_lines(path: str, data: bytes, lines) -> None:
 
 
 def _is_lfdbext(payload: bytes) -> bool:
-    """Whether `payload` is the populated extension list seen so far, up to its
-    four ids."""
-    if len(payload) != EXT_LFDBEXT_LENGTH:
-        return False
-    masked = bytearray(payload)
-    for i in EXT_LFDBEXT_IDS:
-        masked[i : i + 4] = bytes(4)
-    return bytes(masked) == EXT_LFDBEXT
+    """Whether `payload` is one of the two populated extension lists seen so
+    far, up to its ids."""
+    for length, ids, template in (
+        (EXT_LFDBEXT_LENGTH, EXT_LFDBEXT_IDS, EXT_LFDBEXT),
+        (EXT_LFDBEXT_MANGLED_LENGTH, EXT_LFDBEXT_MANGLED_IDS, EXT_LFDBEXT_MANGLED),
+    ):
+        if len(payload) != length:
+            continue
+        masked = bytearray(payload)
+        for i in ids:
+            masked[i : i + 4] = bytes(4)
+        if bytes(masked) == template:
+            return True
+    return False
 
 
 def _ipj_members(obj: bytes):

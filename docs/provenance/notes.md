@@ -2058,6 +2058,27 @@ public files (issue #11) and then read here.
   `geolib.dll:@hExtCreatS_LFDBEXT@20`, then an object of class `LFDBEXT`.
   The two payloads differ in 16 bytes, four 4-byte ids (payload offsets 8,
   40, 126 and 158), equal in pairs inside a file.
+- **A second form, 267 bytes -- [CONFIRMED]** layout, meaning [UNKNOWN]. A scan of
+  the 1,111 Saskatchewan `.gdb` files of 4 MB or less (Richard's GeoDS catalog)
+  found the list populated in 5 files, 4 distinct: the two Wollaston North
+  grids (194 bytes), and `Riou Lake Pole-pole1` (two byte-identical copies in
+  two folders of 74O01-0044) and `munroe_Resistivity` (74O02-0039) at 267
+  bytes. The 267-byte form is the same two members (container `EXT`, member
+  `LFDBEXT`, then `LDEX`) with the factory named by its full C++ decorated
+  name, `geolib.dll:?hExtCreatS_LFDBEXT@@YAPAUh_LFDBEXT@@PAUh_bf@@PAXPAUEXT_FUNCS@@PAPAUEXT_SERIAL_FUNCS@@PAP6AX1@Z@Z`
+  (string length 107 instead of 34), so every later offset moves by 73. The
+  two files are identical apart from the ids (payload offsets 8, 40, 199 and
+  231), which again repeat in pairs (container and member).
+- **What goes with it -- [LIKELY] a correlation, [GUESS] a cause.** All five
+  files are DC resistivity / IP surveys with the wide `IP` array channel and
+  its registry keys (`NWINDOWS`, `DELAY`, `DOMAIN`, `IPT0..`, `PLABEL`). Of the
+  1,045 files that opened, 27 have those keys: 5 have the populated list, 21
+  the empty one, 1 no extension object, and none of the other 1,018 has the
+  populated list. The 21 empty ones carry the same channel names (`Vp`,
+  `Type`, `IP`, `IP_Avg`, `MF`, `ResCalc`, ...), so the channels do not decide
+  it. Something else in how the file was made does, and I haven't found it.
+- Not covered: the 1,092 files over 4 MB (140 GB). Richard counts 6 files and
+  names two.
 
 ### 6.4 Actual channel data — [CONFIRMED] column-major layout, [UNKNOWN] indexing
 

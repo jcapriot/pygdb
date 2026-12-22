@@ -4672,3 +4672,15 @@ The registry does hold the array display settings (`PROFILE_*_WINDOW`,
 `PROFILE_ARRAY_COLORS`, and the IP window times of `Wollaston North`), none of
 it documented before. `+92` = 4 is on 31 latitude and longitude channels.
 Dead end: `+86` as protection (three values) or as array base type.
+
+Asked whether the four other extension-list files could come from his private
+repository, I found it names only the two Wollaston grids (its Saskatchewan
+catalog has metadata but no scan results). So I probed the 1,111 Saskatchewan
+`.gdb` files of 4 MB or less myself, with the new range scanner's fetch
+function (1 GB, two workers, about 40 minutes, nothing kept but the facts
+about each file). The list is populated in 5 files, and a second form turned
+up: 267 bytes in `Riou Lake Pole-pole1` and `munroe_Resistivity`, the same
+objects with the factory named by its decorated C++ name (notes 6.3j). All five
+are DC/IP surveys, but 21 other IP files carry the empty list, so the survey
+type alone doesn't decide it. The reader now accepts both forms up to their
+ids. Not done: the 1,092 files over 4 MB.

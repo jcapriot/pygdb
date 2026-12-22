@@ -319,30 +319,58 @@ def test_line_trend_type_is_known(tmp_path):
     assert _notices(lambda: _open(path)) == []
 
 
-def test_populated_extension_list_is_known(tmp_path):
-    """Two Saskatchewan files hold one `LFDBEXT` object, 194 bytes, with an
-    id that differs by file."""
-    from pygdb.unseen import EXT_LFDBEXT, EXT_LFDBEXT_IDS
+def _ext_blob_maker(template: bytes, id_offsets, ident: bytes):
+    payload = bytearray(template)
+    for i in id_offsets:
+        payload[i : i + 4] = ident
 
-    def make_ext(ident: bytes):
-        payload = bytearray(EXT_LFDBEXT)
-        for i in EXT_LFDBEXT_IDS:
-            payload[i : i + 4] = ident
+    def make(blob_index):
+        blob = _blob(blob_index, b"EXT\x00", bytes(payload), 28)
+        struct.pack_into("<i", blob, 24, len(payload))
+        return bytes(blob)
 
-        def make(blob_index):
-            blob = _blob(blob_index, b"EXT\x00", bytes(payload), 28)
-            struct.pack_into("<i", blob, 24, len(payload))
-            return bytes(blob)
+    return make
 
-        return make
 
-    for ident in (b"\x6e\x29\x90\xe6", b"\x22\x17\xe0\x11"):
-        path = _write(
-            tmp_path,
-            admin=[(0, make_ext(ident))],
-            symbols={0: "Database Extension Objects"},
-        )
-        assert _notices(lambda path=path: _open(path)) == []
+def test_populated_extension_lists_are_known(tmp_path):
+    """Five Saskatchewan files (4 distinct) hold one `LFDBEXT` object, in two
+    forms (194 and 267 bytes, named after the factory), with ids that differ
+    by file."""
+    from pygdb import unseen
+
+    forms = (
+        (unseen.EXT_LFDBEXT, unseen.EXT_LFDBEXT_IDS),
+        (unseen.EXT_LFDBEXT_MANGLED, unseen.EXT_LFDBEXT_MANGLED_IDS),
+    )
+    for template, ids in forms:
+        for ident in (b"\x6e\x29\x90\xe6", b"\x22\x17\xe0\x11"):
+            path = _write(
+                tmp_path,
+                admin=[(0, _ext_blob_maker(template, ids, ident))],
+                symbols={0: "Database Extension Objects"},
+            )
+            assert _notices(lambda path=path: _open(path)) == []
+
+
+def test_populated_extension_list_with_another_byte_changed_is_noticed(tmp_path):
+    """Only the ids may differ: a changed class name still gets a notice."""
+    from pygdb import unseen
+
+    template = bytearray(unseen.EXT_LFDBEXT_MANGLED)
+    template[unseen.EXT_LFDBEXT_MANGLED_LENGTH - 8] ^= 0xFF  # inside "LDEX"
+    path = _write(
+        tmp_path,
+        admin=[
+            (
+                0,
+                _ext_blob_maker(
+                    bytes(template), unseen.EXT_LFDBEXT_MANGLED_IDS, b"\x01\x02\x03\x04"
+                ),
+            )
+        ],
+        symbols={0: "Database Extension Objects"},
+    )
+    assert len(_notices(lambda: _open(path))) == 1
 
 
 def test_projection_method_with_registry_text(tmp_path):

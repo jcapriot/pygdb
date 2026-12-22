@@ -21,8 +21,13 @@ import numpy as np
 import numpy.testing as npt
 import pytest
 
-from pygdb import GDB
-from pygdb.gdb_reader import COMPRESSED_BLOB_HEADER_SIZE, header_fields, iter_blobs
+from pygdb import GDB, registry
+from pygdb.gdb_reader import (
+    COMPRESSED_BLOB_HEADER_SIZE,
+    header_fields,
+    iter_blobs,
+    read_blob_symbols,
+)
 from pygdb.grd_reader import read_grd
 from pygdb.lzrw1 import (
     CHUNK_MAGIC,
@@ -1254,6 +1259,46 @@ def test_base_trend_and_group_lines_in_other_agency_files(samples_dir):
                 data = f.read()
         (group,) = [r for r in db.lines if r.category_code == 200]
         assert data[group.offset + 32 + 84 :].startswith(b"Addtional_Area\x00")
+        found += 1
+    if not found:
+        pytest.skip("samples/Other_Agencies not present")
+
+
+def test_populated_extension_lists_in_saskatchewan_files(samples_dir):
+    """The 194- and 267-byte populated `Database Extension Objects` lists
+    open without a notice, and the 267-byte form is the same two members
+    (notes 6.3j)."""
+    expected = {
+        "Wollaston North - Grid A.gdb": 194,
+        "Wollaston North - Grid B.gdb": 194,
+        "Riou Lake Pole-pole1.gdb": 267,
+        "munroe_Resistivity.gdb": 267,
+    }
+    found = 0
+    for name, length in expected.items():
+        path = os.path.join(samples_dir, "Other_Agencies", name)
+        if not os.path.exists(path):
+            continue
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            objects = registry._live_admin_objects(path)
+            symbols = read_blob_symbols(path)
+        (obj,) = [
+            o
+            for slot, o in objects.items()
+            if o[44:48] == b"EXT\x00"
+            and symbols.get(slot) == "Database Extension Objects"
+        ]
+        assert struct.unpack_from("<i", obj, 24)[0] == length
+        payload = obj[28 : 28 + length]
+        second = (126, 158) if length == 194 else (199, 231)
+        assert payload[8:12] == payload[40:44]
+        assert payload[second[0] : second[0] + 4] == payload[second[1] : second[1] + 4]
+        assert b"LFDBEXT" in payload and b"LDEX" in payload
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            GDB(path).close()
+        assert not [w for w in caught if "unseen" in str(w.category).lower()]
         found += 1
     if not found:
         pytest.skip("samples/Other_Agencies not present")
