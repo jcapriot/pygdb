@@ -21,8 +21,13 @@ import numpy as np
 import numpy.testing as npt
 import pytest
 
-from pygdb import GDB
-from pygdb.gdb_reader import COMPRESSED_BLOB_HEADER_SIZE, header_fields, iter_blobs
+from pygdb import GDB, find_projection_parameters, registry
+from pygdb.gdb_reader import (
+    COMPRESSED_BLOB_HEADER_SIZE,
+    header_fields,
+    iter_blobs,
+    read_blob_symbols,
+)
 from pygdb.grd_reader import read_grd
 from pygdb.lzrw1 import (
     CHUNK_MAGIC,
@@ -521,14 +526,17 @@ def test_every_real_file_has_reg_or_ipj_content(all_gdb_sample_paths):
     is not universal: two OFR 2011-1270 profile databases (resistivity,
     chargeability) have registries but no IPJ object. GSQ
     `DB_Rad_104146.gdb` has neither `__dbreg` nor an IPJ object, only
-    channel registries.
+    channel registries. The 31 Quebec SIGEOM `GM75247_*` IP databases
+    have no `__dbreg` or IPJ object either, only `__<n>` channel registries.
     """
     from pygdb import read_blob_symbols
 
     empty = []
     for path in all_gdb_sample_paths:
         symbols = read_blob_symbols(path) or {}
-        if _basename(path) == "DB_Rad_104146.gdb":
+        if _basename(path) == "DB_Rad_104146.gdb" or _basename(path).startswith(
+            "GM75247_"
+        ):
             assert "__dbreg" not in symbols.values()
             assert any(name.startswith("__") for name in symbols.values())
             continue
@@ -1098,8 +1106,16 @@ def test_header_word_116_counts_orphans_missing_from_the_free_list(
     (OpenEI BRIDGE `GP_Master_Gravity_11082023.gdb`) keeps unreferenced
     leftovers the counter does not include. GSQ `Rad_1098.gdb` is the one
     unexplained case: it counts 5 lost pages but has no unlisted blob.
+    Two Quebec SIGEOM single-line databases (`GM75247_2024_L-0`,
+    `GM75247_2025_L2200E`) are the reverse: word 116 is 0 although 755 and
+    2,170 pages of blobs sit unreferenced after the last live blob. Those
+    blobs belong to line slots the file's one line is not in.
     """
-    unexplained = {"Rad_1098.gdb": (0, 5)}
+    unexplained = {
+        "Rad_1098.gdb": (0, 5),
+        "GM75247_2024_L-0.gdb": (755, 0),
+        "GM75247_2025_L2200E.gdb": (2170, 0),
+    }
     resized = []
     for path in all_gdb_sample_paths:
         if _was_resized(path):
@@ -1257,3 +1273,78 @@ def test_base_trend_and_group_lines_in_other_agency_files(samples_dir):
         found += 1
     if not found:
         pytest.skip("samples/Other_Agencies not present")
+
+
+def test_populated_extension_lists_in_saskatchewan_files(samples_dir):
+    """The 194- and 267-byte populated `Database Extension Objects` lists
+    open without a notice, and the 267-byte form is the same two members
+    (notes 6.3j)."""
+    expected = {
+        "Wollaston North - Grid A.gdb": 194,
+        "Wollaston North - Grid B.gdb": 194,
+        "Riou Lake Pole-pole1.gdb": 267,
+        "munroe_Resistivity.gdb": 267,
+    }
+    found = 0
+    for name, length in expected.items():
+        path = os.path.join(samples_dir, "Other_Agencies", name)
+        if not os.path.exists(path):
+            continue
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            objects = registry._live_admin_objects(path)
+            symbols = read_blob_symbols(path)
+        (obj,) = [
+            o
+            for slot, o in objects.items()
+            if o[44:48] == b"EXT\x00"
+            and symbols.get(slot) == "Database Extension Objects"
+        ]
+        assert struct.unpack_from("<i", obj, 24)[0] == length
+        payload = obj[28 : 28 + length]
+        second = (126, 158) if length == 194 else (199, 231)
+        assert payload[8:12] == payload[40:44]
+        assert payload[second[0] : second[0] + 4] == payload[second[1] : second[1] + 4]
+        assert b"LFDBEXT" in payload and b"LDEX" in payload
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            GDB(path).close()
+        assert not [w for w in caught if "unseen" in str(w.category).lower()]
+        found += 1
+    if not found:
+        pytest.skip("samples/Other_Agencies not present")
+
+
+def test_quebec_sigeom_files(samples_dir):
+    """The Quebec IP databases carry the 267-byte extension list with zero ids,
+    and the magnetic one is the first 2,048-byte-page file, a compressed one
+    with a Lambert projection (notes 6.3j, 6.5g)."""
+    folder = os.path.join(samples_dir, "Quebec_SIGEOM")
+    ip = os.path.join(folder, "GM75247_2024_L-1600E.gdb")
+    mag = os.path.join(folder, "GM75253_Mag_OML_BL6.gdb")
+    if not (os.path.exists(ip) and os.path.exists(mag)):
+        pytest.skip("samples/Quebec_SIGEOM not present")
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        GDB(ip).close()
+        objects = registry._live_admin_objects(ip)
+        symbols = read_blob_symbols(ip)
+    assert not [w for w in caught if "unseen" in str(w.category).lower()]
+    (obj,) = [
+        o
+        for slot, o in objects.items()
+        if o[44:48] == b"EXT\x00" and symbols.get(slot) == "Database Extension Objects"
+    ]
+    assert struct.unpack_from("<i", obj, 24)[0] == 267
+    assert obj[28:][8:12] == bytes(4)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        db = GDB(mag)
+        assert db.page_size == 2048
+        values = db.read(db.lines[0].name, db.channel_names[3])
+        assert len(values) > 0
+        db.close()
+        projections = find_projection_parameters(mag)
+    lambert = projections["NAD83 / Quebec Lambert"]
+    assert lambert.method_code == 3
+    assert lambert.parameters == (60.0, 46.0, 44.0, -68.5, None, 0.0, 0.0, None)

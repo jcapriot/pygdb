@@ -319,30 +319,58 @@ def test_line_trend_type_is_known(tmp_path):
     assert _notices(lambda: _open(path)) == []
 
 
-def test_populated_extension_list_is_known(tmp_path):
-    """Two Saskatchewan files hold one `LFDBEXT` object, 194 bytes, with an
-    id that differs by file."""
-    from pygdb.unseen import EXT_LFDBEXT, EXT_LFDBEXT_IDS
+def _ext_blob_maker(template: bytes, id_offsets, ident: bytes):
+    payload = bytearray(template)
+    for i in id_offsets:
+        payload[i : i + 4] = ident
 
-    def make_ext(ident: bytes):
-        payload = bytearray(EXT_LFDBEXT)
-        for i in EXT_LFDBEXT_IDS:
-            payload[i : i + 4] = ident
+    def make(blob_index):
+        blob = _blob(blob_index, b"EXT\x00", bytes(payload), 28)
+        struct.pack_into("<i", blob, 24, len(payload))
+        return bytes(blob)
 
-        def make(blob_index):
-            blob = _blob(blob_index, b"EXT\x00", bytes(payload), 28)
-            struct.pack_into("<i", blob, 24, len(payload))
-            return bytes(blob)
+    return make
 
-        return make
 
-    for ident in (b"\x6e\x29\x90\xe6", b"\x22\x17\xe0\x11"):
-        path = _write(
-            tmp_path,
-            admin=[(0, make_ext(ident))],
-            symbols={0: "Database Extension Objects"},
-        )
-        assert _notices(lambda path=path: _open(path)) == []
+def test_populated_extension_lists_are_known(tmp_path):
+    """Five Saskatchewan files (4 distinct) hold one `LFDBEXT` object, in two
+    forms (194 and 267 bytes, named after the factory), with ids that differ
+    by file."""
+    from pygdb import unseen
+
+    forms = (
+        (unseen.EXT_LFDBEXT, unseen.EXT_LFDBEXT_IDS),
+        (unseen.EXT_LFDBEXT_MANGLED, unseen.EXT_LFDBEXT_MANGLED_IDS),
+    )
+    for template, ids in forms:
+        for ident in (b"\x6e\x29\x90\xe6", b"\x22\x17\xe0\x11"):
+            path = _write(
+                tmp_path,
+                admin=[(0, _ext_blob_maker(template, ids, ident))],
+                symbols={0: "Database Extension Objects"},
+            )
+            assert _notices(lambda path=path: _open(path)) == []
+
+
+def test_populated_extension_list_with_another_byte_changed_is_noticed(tmp_path):
+    """Only the ids may differ: a changed class name still gets a notice."""
+    from pygdb import unseen
+
+    template = bytearray(unseen.EXT_LFDBEXT_MANGLED)
+    template[unseen.EXT_LFDBEXT_MANGLED_LENGTH - 8] ^= 0xFF  # inside "LDEX"
+    path = _write(
+        tmp_path,
+        admin=[
+            (
+                0,
+                _ext_blob_maker(
+                    bytes(template), unseen.EXT_LFDBEXT_MANGLED_IDS, b"\x01\x02\x03\x04"
+                ),
+            )
+        ],
+        symbols={0: "Database Extension Objects"},
+    )
+    assert len(_notices(lambda: _open(path))) == 1
 
 
 def test_projection_method_with_registry_text(tmp_path):
@@ -682,3 +710,64 @@ def test_environment_variable_values(monkeypatch, value):
 
     monkeypatch.setenv("PYGDB_UNSEEN_FEATURE_NOTICES", value)
     assert not unseen._enabled()
+
+
+# -- the plain/compressed size cutoff ------------------------------------------
+# gs_type_code 5 is float64 (8 bytes a row), so row_count * 8 is the data size.
+
+
+def _sized(cls, size, index=7):
+    return _header(reserved_200=cls, row_count=size // 8, blob_index=index)
+
+
+def test_cutoff_blobs_at_the_known_bracket_are_not_noticed(tmp_path):
+    path = _write(tmp_path)
+    blobs = [_sized(200, 1000, 1), _sized(202, 1008, 2)]
+    assert unseen._find_cutoff(path, blobs, 1024) == []
+
+
+def test_cutoff_is_not_checked_without_compressed_blobs(tmp_path):
+    path = _write(tmp_path)
+    assert unseen._find_cutoff(path, [_sized(200, 1008)], 1024) == []
+    assert unseen._find_cutoff(path, [_sized(200, 1008)], 4096) == []
+
+
+def test_compressed_blob_below_the_cutoff_bracket_is_noticed(tmp_path):
+    path = _write(tmp_path)
+    blobs = [_sized(202, 1008, 1), _sized(202, 992, 2)]
+    (finding,) = unseen._find_cutoff(path, blobs, 1024)
+    assert finding.feature == "compression cutoff"
+    assert "blob 2: compressed, 992 bytes" in finding.evidence
+    assert "blob 1" not in finding.evidence
+
+
+def test_plain_blob_above_the_cutoff_bracket_is_noticed(tmp_path):
+    path = _write(tmp_path)
+    blobs = [_sized(202, 1008, 1), _sized(200, 1008, 2)]
+    (finding,) = unseen._find_cutoff(path, blobs, 1024)
+    assert "blob 2: plain, 1008 bytes" in finding.evidence
+
+
+def test_blob_inside_the_cutoff_gap_is_noticed(tmp_path):
+    path = _write(tmp_path)
+    # 1,002 is no whole number of float64 rows, so use 1-byte text rows
+    blobs = [
+        _sized(202, 1008, 1),
+        _header(gs_type_code=-1, row_count=1002, blob_index=2),
+    ]
+    (finding,) = unseen._find_cutoff(path, blobs, 1024)
+    assert "blob 2: plain, 1002 bytes" in finding.evidence
+
+
+def test_cutoff_with_an_unlisted_page_size_is_noticed(tmp_path):
+    path = _write(tmp_path)
+    blobs = [_sized(202, 1008, 1), _sized(200, 8, 2)]
+    (finding,) = unseen._find_cutoff(path, blobs, 4096)
+    assert "page size 4096 has no cutoff bracket yet" in finding.evidence
+
+
+def test_cutoff_notice_reaches_the_reader(tmp_path):
+    path = _write(tmp_path)
+    blobs = [_sized(202, 1008, 1), _sized(202, 992, 2)]
+    (msg,) = _notices(lambda: unseen.check_blobs(path, blobs, 1024))
+    assert "(compression cutoff)" in msg and "blob 2" in msg

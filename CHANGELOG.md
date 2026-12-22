@@ -22,12 +22,14 @@ from there.
 - No unseen-feature notice for line types 3 and 5, a set line bearing or start
   fiducial, a non-unit plain-blob fiducial pair, or an unset one.
 - No unseen-feature notice for line types 1 and 4, a set line map clip start and end, the
-  populated extension-object list of two Saskatchewan files, or the class name
+  populated extension-object list of four Saskatchewan files (two forms), or the class name
   a group line stores where a line type would be.
 
 ### Added
 
 - `BlobHeader.fid_unset`.
+- An unseen-feature notice for a blob that narrows the plain/compressed size cutoff,
+  in a file that has compressed blobs. None of the 86 known files trigger it.
 
 ## [0.5.0] - 2026-12-12
 

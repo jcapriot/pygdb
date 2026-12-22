@@ -163,9 +163,13 @@ IPJ_MEMBER_TAILS = {
 }
 # The `Database Extension Objects` payload length (+24), 49 of 49 files.
 EXT_PAYLOAD_LENGTH = 80
-# The one populated list seen: a single `LFDBEXT` object made by the factory
-# `geolib.dll:@hExtCreatS_LFDBEXT@20`, 194 bytes, in 2 files. Its four 4-byte
-# ids (each pair repeats within a file, differs between files) are zeroed here.
+# The populated lists seen: a single `LFDBEXT` object, in 5 files (4 distinct,
+# all DC resistivity / IP surveys). It comes in two forms that differ only in
+# how the factory is named: `geolib.dll:@hExtCreatS_LFDBEXT@20` (194 bytes, the
+# two Wollaston North files) or the same function's full C++ decorated name
+# `geolib.dll:?hExtCreatS_LFDBEXT@@YAPAU...` (267 bytes, 3 files from two other
+# Saskatchewan surveys). Each form holds two 4-byte ids, each repeated in the
+# container and its member (the ids differ between files). They are zeroed here.
 EXT_LFDBEXT_LENGTH = 194
 EXT_LFDBEXT_IDS = (8, 40, 126, 158)
 EXT_LFDBEXT = bytes.fromhex(
@@ -177,10 +181,33 @@ EXT_LFDBEXT = bytes.fromhex(
     "00000100000000000000000000000000000000000000001accff4c4445580000"
     "0000"
 )
+EXT_LFDBEXT_MANGLED_LENGTH = 267
+EXT_LFDBEXT_MANGLED_IDS = (8, 40, 199, 231)
+EXT_LFDBEXT_MANGLED = bytes.fromhex(
+    "ff00f00feb000000000000000100000045585400000000000000000000000000"
+    "ff00e11ecb000000000000000100000000000000000000000000000000000000"
+    "001accff4c4d534c00000000010000006b00000067656f6c69622e646c6c3a3f"
+    "684578744372656174535f4c46444245585440405941504155685f4c46444245"
+    "58544040504155685f626640405041585041554558545f46554e435340405041"
+    "554558545f53455249414c5f46554e4353404050415036415831405a405a00ff"
+    "00f00f2c00000000000000010000004c464442455854000000000000000000ff"
+    "00e11e0c00000000000000010000000000000000000000000000000000000000"
+    "1accff4c44455800000000"
+)
 # Blob header class (+20, docs/spec.md section 6.3): 142,948 of 142,948 live
 # blobs in the corpus are administrative (100), plain data (200) or
 # compressed data (202).
 BLOB_CLASSES_SEEN = frozenset({100, 200, 202})
+# Where a file's blobs switch from plain to compressed (docs/spec.md section
+# 6.5g, still [UNKNOWN]). Per page size: (largest plain data size seen,
+# smallest compressed data size seen), in bytes, over every file with
+# compressed blobs. The cutoff lies somewhere between the two. A blob in
+# that gap, or one on the wrong side of it, narrows the range.
+COMPRESSION_BRACKETS = {
+    1024: (1000, 1004),
+    2048: (1878, 2152),
+    32768: (31664, 32788),
+}
 # A data blob's fiducial pair only has to decode: increments of 1.0, 0.33,
 # 0.125 and 0.1 are all real. It may also be left unset.
 
@@ -252,10 +279,68 @@ def _blob_header_dump(path: str, blob) -> str:
     )
 
 
-def _find_blobs(path: str, blobs: Iterable) -> list[Finding]:
+def _data_size(blob) -> int | None:
+    """A data blob's uncompressed size in bytes (rows times the type's
+    width), or None where the header tail doesn't give one."""
+    import numpy as np
+
+    from .gdb_reader import GS_TYPE_NUMPY_DTYPE
+
+    code = blob.gs_type_code
+    if code < 0:
+        width = -code
+    else:
+        dtype = GS_TYPE_NUMPY_DTYPE.get(code)
+        if dtype is None:
+            return None
+        width = np.dtype(dtype).itemsize
+    return blob.row_count * width if blob.row_count > 0 else None
+
+
+def _find_cutoff(path: str, blobs: list, page_size: int | None) -> list[Finding]:
+    """A blob that narrows the plain/compressed cutoff, in a file that has
+    compressed blobs (a file with only plain blobs says nothing about it)."""
+    if page_size is None:
+        return []
+    sized = [(b, _data_size(b)) for b in blobs if b.reserved_200 in (200, 202)]
+    sized = [(b, n) for b, n in sized if n is not None]
+    if not any(b.reserved_200 == 202 for b, _ in sized):
+        return []
+    bracket = COMPRESSION_BRACKETS.get(page_size)
+    if bracket is None:
+        hits = sized[:_MAX_LISTED]
+        note = f"page size {page_size} has no cutoff bracket yet"
+    else:
+        lo, hi = bracket
+        hits = [
+            (b, n)
+            for b, n in sized
+            if (b.reserved_200 == 200 and n > lo) or (b.reserved_200 == 202 and n < hi)
+        ]
+        note = f"page size {page_size}: plain up to {lo} bytes, compressed from {hi} so far"
+    if not hits:
+        return []
+    kind = {200: "plain", 202: "compressed"}
+    return [
+        Finding(
+            "compression cutoff",
+            "; ".join(
+                f"blob {b.blob_index}: {kind[b.reserved_200]}, {n} bytes"
+                for b, n in hits[:_MAX_LISTED]
+            )
+            + f" ({note})",
+            "\n".join(_blob_header_dump(path, b) for b, _ in hits[:_MAX_LISTED]),
+        )
+    ]
+
+
+def _find_blobs(
+    path: str, blobs: Iterable, page_size: int | None = None
+) -> list[Finding]:
     # gdb_reader imports this module, so it can only be imported here.
     from .gdb_reader import GS_TYPE_NAMES
 
+    blobs = list(blobs)
     classes, plain, compressed = [], [], []
     for blob in blobs:
         cls = blob.reserved_200
@@ -310,16 +395,18 @@ def _find_blobs(path: str, blobs: Iterable) -> list[Finding]:
                 "\n".join(_blob_header_dump(path, b) for b in compressed[:_MAX_LISTED]),
             )
         )
+    findings.extend(_find_cutoff(path, blobs, page_size))
     return findings
 
 
-def check_blobs(path: str, blobs: Iterable) -> None:
+def check_blobs(path: str, blobs: Iterable, page_size: int | None = None) -> None:
     """Notice blob headers unlike every blob seen: a class other than 100,
-    200 or 202, or a data blob whose fiducial pair neither decodes nor is
-    unset."""
+    200 or 202, a data blob whose fiducial pair neither decodes nor is
+    unset, or (given `page_size`) a blob that narrows the plain/compressed
+    size cutoff."""
     if not _enabled():
         return
-    _emit(path, _find_blobs(path, blobs))
+    _emit(path, _find_blobs(path, blobs, page_size))
 
 
 def _find_users(data: bytes, user_table_start: int, users_max: int) -> list[Finding]:
@@ -406,14 +493,20 @@ def check_lines(path: str, data: bytes, lines) -> None:
 
 
 def _is_lfdbext(payload: bytes) -> bool:
-    """Whether `payload` is the populated extension list seen so far, up to its
-    four ids."""
-    if len(payload) != EXT_LFDBEXT_LENGTH:
-        return False
-    masked = bytearray(payload)
-    for i in EXT_LFDBEXT_IDS:
-        masked[i : i + 4] = bytes(4)
-    return bytes(masked) == EXT_LFDBEXT
+    """Whether `payload` is one of the two populated extension lists seen so
+    far, up to its ids."""
+    for length, ids, template in (
+        (EXT_LFDBEXT_LENGTH, EXT_LFDBEXT_IDS, EXT_LFDBEXT),
+        (EXT_LFDBEXT_MANGLED_LENGTH, EXT_LFDBEXT_MANGLED_IDS, EXT_LFDBEXT_MANGLED),
+    ):
+        if len(payload) != length:
+            continue
+        masked = bytearray(payload)
+        for i in ids:
+            masked[i : i + 4] = bytes(4)
+        if bytes(masked) == template:
+            return True
+    return False
 
 
 def _ipj_members(obj: bytes):

@@ -92,11 +92,11 @@ from the start of the file.
 | 32 | int32 | `cache` — number of slots at the end of the blob directory (§2.2), which hold the free list of superseded blobs | **[LIKELY]** | 100 in most files, matching the vendor's documented `GXDB` default (`cache=100`); larger in others (500, 1000, 2500, 3750, 5000, 10000). The directory array is exactly `word 44 = word 60 + cache` slots of 6 bytes. |
 | 36 | int32 | `lines_max` — line-table capacity | **[CONFIRMED]** | Equals word 88 in 23 of 23 files, and word 48 == `lines_max` × `chans_max` in 23 of 23. |
 | 40 | int32 | `users_max` — user-table capacity | **[CONFIRMED]** | Equals word 96 in 23 of 23 files. |
-| 100 | int32 | `page_size` — the paging stride used elsewhere in the file (§5, §6) | **[LIKELY]**, but strongly corroborated | 1,024 in 106 of 107 sample files, compressed or not. The one exception is a compressed file with 32,768, which independently turned out to be its real on-disk paging stride (§6) — strong indirect confirmation. |
+| 100 | int32 | `page_size` — the paging stride used elsewhere in the file (§5, §6) | **[LIKELY]**, but strongly corroborated | 1,024 in 150 of 152 distinct sample files, compressed or not. The two exceptions are compressed files: one with 2,048 (`GM75253_Mag_OML_BL6`, Quebec) and one with 32,768, each of which independently turned out to be its real on-disk paging stride (§6) — strong indirect confirmation. |
 | 104 | int32 | `index_size` — the size in bytes of everything up to the end of the symbol tables (vendor `DB_INFO_INDEX_SIZE`) | **[CONFIRMED]** | Exactly `channel_table_start + (chans_max + users_max) × 128 + 8` in 23 of 23 files; the blob region then starts at the next page boundary (offset 108). (It was earlier read as *close to but not exactly on* the end of the symbol tables: the missing piece is the 8 trailing bytes.) |
 | 108 | int32 | `blob_start_page` — the **page number** where the blob/data region begins | **[CONFIRMED]** | Multiply by `page_size` (offset 100) to get the absolute byte offset of the very first blob header. Verified exactly on 16+ real files across every compression mode (§6.3). |
 | 112 | int32 | Number of pages in the blob region | **[CONFIRMED]** | Equals `file_size / page_size − blob_start_page` in 23 of 23 files (also the sum of every blob's `n_pages`, where checked). |
-| 116 | int32 | **Lost pages**: the page count of orphaned blobs (referenced by no data or registry slot) that the free list (§2.2) could not hold | **[CONFIRMED]** arithmetic | One unexplained exception: GSQ `Rad_1098.gdb` reads 5 with no orphaned blob (its free list has room; the blob region has one gap of 63 empty pages). Otherwise exact on every file examined except resized databases (§2.2), 48 of 49 (the 23 below plus 26 added in Session 12, including two more non-zero cases, each predicted from the free list: `long_valley_ed.gdb` 1,148 and `Brunt_mag_2017.gdb` 354): 0 wherever the free list holds every orphan; 26,966 and 26 in the two files whose free list is full, equal to the pages of the orphans left out. Matches the vendor's name `DB_INFO_LOST_SIZE`. (A first test compared it with *all* orphaned pages, including listed ones, and wrongly ruled it out.) |
+| 116 | int32 | **Lost pages**: the page count of orphaned blobs (referenced by no data or registry slot) that the free list (§2.2) could not hold | **[CONFIRMED]** arithmetic | Unexplained exceptions: GSQ `Rad_1098.gdb` reads 5 with no orphaned blob (its free list has room; the blob region has one gap of 63 empty pages), and two Quebec SIGEOM single-line databases (`GM75247_2024_L-0`, `GM75247_2025_L2200E`) read 0 with 755 and 2,170 pages of unreferenced blobs after the last live blob **[LIKELY]** leftovers of other lines, not counted. Otherwise exact on every file examined except resized databases (§2.2), 48 of 49 (the 23 below plus 26 added in Session 12, including two more non-zero cases, each predicted from the free list: `long_valley_ed.gdb` 1,148 and `Brunt_mag_2017.gdb` 354): 0 wherever the free list holds every orphan; 26,966 and 26 in the two files whose free list is full, equal to the pages of the orphans left out. Matches the vendor's name `DB_INFO_LOST_SIZE`. (A first test compared it with *all* orphaned pages, including listed ones, and wrongly ruled it out.) |
 | 120 | int32 | `comp_level` — compression mode: `0`=`DB_COMP_NONE`, `1`=`DB_COMP_SPEED`, `2`=`DB_COMP_SIZE` | **[CONFIRMED]** | All three values directly observed in real files; see §7 for what each actually means on disk (and its real, honestly-documented exceptions). |
 | 84, 88, 92, 96 | int32 (each) | Capacities of the blob, line, channel and user symbol tables, **in the vendor's `DB_SYMB_*` order** (`BLOB=0, LINE=1, CHAN=2, USER=3`) | **[CONFIRMED]** | 92 == `chans_max`, 96 == `users_max`, 88 == `lines_max`, 84 == `blobs_max` in 23 of 23 files. |
 | 72, 76, 80, 64 | int32 (each) | Running totals of those capacities: blobs, + lines, + channels, + users (= **total symbol slots**) | **[CONFIRMED]** | Exact cumulative sums in 23 of 23 files. |
@@ -170,7 +170,7 @@ the directory (§2.2) gives its location. The names are:
 
 - **Fixed objects** (22 of 22 files): `Line Selection`, `Display List`,
   `Database Extension Objects` and `__dbreg` (absent from one file seen
-  since, GSQ `DB_Rad_104146.gdb`). Rarer ones: `__dbmeta`,
+  since, GSQ `DB_Rad_104146.gdb`, and from the 31 Quebec `GM75247_*` IP databases). Rarer ones: `__dbmeta`,
   `OE.DB_ACTIVITY_LOG` and `OE32.View`. The name decides what the blob's
   `+44` holds (**[CONFIRMED]**, every administrative blob in the corpus):
 
@@ -178,7 +178,7 @@ the directory (§2.2) gives its location. The names are:
   |---|---|---|
   | `__<n>`, `__dbreg` | `REG\0` | registry (§9) |
   | `?\|IPJ_<X>:<Y>` | `IPJ\0` | projection (§8) |
-  | `Database Extension Objects` | `EXT\0` | **a list of extension objects** -- **empty** in every file but two: one member (code `LMSL`) with no content, payload 80 bytes ending at `+108`, bytes after that leftovers. Two Saskatchewan files (`Wollaston North - Grid A` and `B`) hold one populated member, payload 194 bytes: the factory string `geolib.dll:@hExtCreatS_LFDBEXT@20` and an object of class `LFDBEXT`, identical apart from four 4-byte ids (`+8`, `+40`, `+126`, `+158` of the payload; each pair repeats in a file, differs between files). **[CONFIRMED]** layout, **[UNKNOWN]** meaning |
+  | `Database Extension Objects` | `EXT\0` | **a list of extension objects** -- **empty** in every file but 36: one member (code `LMSL`) with no content, payload 80 bytes ending at `+108`, bytes after that leftovers. Thirty-six distinct files hold one populated member, in two forms: 194 bytes in `Wollaston North - Grid A` and `B` (the factory string `geolib.dll:@hExtCreatS_LFDBEXT@20` and an object of class `LFDBEXT`), and 267 bytes in `Riou Lake Pole-pole1` and `munroe_Resistivity` (the same objects, the factory given by its full C++ decorated name, so later offsets move by 73), and also in all 31 databases of two Quebec SIGEOM IP surveys (`GM75247`, 2024 and 2025). Within a form the files are identical apart from two 4-byte ids, each written twice (`+8`/`+40` and `+126`/`+158` of the payload in the 194-byte form, `+8`/`+40` and `+199`/`+231` in the 267-byte one). The ids differ between the Saskatchewan files and are all zero in the 31 Quebec ones. Every file with a populated list is a DC resistivity / IP survey, and the one Quebec file that isn't (`Mag_OML_BL6`) has the empty list, but 21 other Saskatchewan IP files have the empty list too. **[CONFIRMED]** layout, **[UNKNOWN]** meaning and what writes it |
   | `__dbmeta` | `META` | a typed metadata tree, zlib-compressed (§9) |
   | `Line Selection` | (payload bytes) | **one byte per line slot**: `lines_max` rounded up to a multiple of 8 bytes of `ff` from `+28` (that count is the blob's `+24`), in every file. There is no tag: the `ff ff ff ff` seen at `+44` is line-selection bytes 16-19, and when the payload is shorter than 16 bytes (`lines_max = 10`, payload 16), `+44` lies beyond it and holds leftovers. **[LIKELY]** a per-line selected flag, all lines selected |
   | `Display List` | (the object frame's length) | a bare VV of fixed-width strings (§9): records of 82 or 130 bytes, each a channel name, NUL, the channel's handle as decimal text (`lat\0` `2070`). **[CONFIRMED]** layout on every instance; the handle identifies the channel and the name is a cached label (renamed channels keep the old name). **[LIKELY]** the channels shown in the spreadsheet view |
@@ -933,8 +933,8 @@ actually compressed with it.
 byte boundary is [UNKNOWN].** In files that contain compressed blobs, the
 data's size decides: at the 1,024-byte page size no compressed blob holds
 less than 1,004 bytes (decompressed, §7.4 `+24`) and no plain blob more
-than 1,000, over 53 files, freed blobs included. The one 32,768-byte-page
-file agrees. The same holds for `DB_COMP_SPEED` and `DB_COMP_SIZE`. A plain
+than 1,000, over 86 files, freed blobs included. The one 2,048-byte-page
+file and the one 32,768-byte-page file agree. The same holds for `DB_COMP_SPEED` and `DB_COMP_SIZE`. A plain
 blob just under the boundary does not fit in one page with its 48-byte
 header (1,048 bytes), so the rule is not "fits in one page". It is a size
 rule, not a space-saving one: 32 of the 50 compressed blobs in `oruzgan`
@@ -944,10 +944,13 @@ or one more. The cutoff on a blob's data size is bracketed, not pinned:
 | Page size | Largest plain | Smallest compressed | Cutoff lies in |
 |---|---|---|---|
 | 1,024 | 1,000 (page - 24) | 1,004 (page - 20) | page - 24 .. page - 21 |
+| 2,048 | 1,878 (page - 170) | 2,152 (page + 104) | page - 170 .. page + 103 |
 | 32,768 | 31,664 (page - 1,104) | 32,788 (page + 20) | page - 1,104 .. page + 19 |
 
-If the rule is the page size plus a fixed offset, both files must agree, so
-the offset is between -24 and -21 bytes. If it is a fraction of the page, it
+If the rule is the page size plus a fixed offset, the files must agree, so
+the offset is between -24 and -21 bytes (the 2,048 file fits: that predicts
+2,024 to 2,027, inside its bracket, as does 97.7% to 98%, 2,001 to 2,007, but
+its bracket is too wide to tell them apart). If it is a fraction of the page, it
 is between 97.7% and 98%. (Provenance notes §6.5g.)
 
 This also accounts for 10 of the files that "declare compression but
@@ -1015,7 +1018,7 @@ verified corpus-wide (63 of 63 real instances, all 22 real files):
 | `+452` | Units name, NUL-terminated in a 64-byte field — `m` on every projected object (68), `dega` (degrees) on every geographic one (38) | **[CONFIRMED]** |
 | `+516` | Units factor to metres, float64 (`m,1` in GXF) | **[CONFIRMED]** position, `1.0` everywhere |
 | `+524` | Projection name without the datum, NUL-terminated in a 64-byte field — `UTM zone 11N`, `Australian Map Grid zone 54`, `*bas_polar`; empty for geographic objects. The field ends exactly where the parameters begin | **[CONFIRMED]**, 106 of 106 |
-| `+168` | Projection method code, int32: `1` geographic (datum only), `11` Transverse Mercator, `3` Lambert Conic Conformal (2SP), `14` Polar Stereographic | **[CONFIRMED]** for these four -- 1 and 11 throughout the corpus, 3 on two Lambert objects in two files, 14 on two objects in `Brunt_mag_2017.gdb` |
+| `+168` | Projection method code, int32: `1` geographic (datum only), `11` Transverse Mercator, `3` Lambert Conic Conformal (2SP), `14` Polar Stereographic | **[CONFIRMED]** for these four -- 1 and 11 throughout the corpus, 3 on three Lambert objects in three files (a fourth, `NAD83 / Quebec Lambert` in `GM75253_Mag_OML_BL6.gdb`, reads the same slots), 14 on two objects in `Brunt_mag_2017.gdb` |
 | `+588..+651` | 8 float64 parameter slots; their meaning depends on the method at `+168` (table below) | **[CONFIRMED]** layout |
 
 **Parameter slots by method -- [CONFIRMED]:**
@@ -1042,7 +1045,10 @@ method (standard parallels, then false origin, then false easting and
 northing), which fits the values (parallels 30° and 38° bracketing
 Afghanistan, central meridian 66°E). A second, independent Lambert object
 (British Antarctic Survey `Brunt_mag_2017.gdb`, `*Weddel_lamb`) reads
-parallels −82/−78, origin −80, central meridian −81 in the same slots.
+parallels −82/−78, origin −80, central meridian −81 in the same slots, and
+`NAD83 / Quebec Lambert` (`GM75253_Mag_OML_BL6.gdb`) reads parallels 60/46,
+origin 44, central meridian −68.5, false easting and northing 0 -- the
+published definition of EPSG:32198.
 Polar Stereographic's text `"Polar Stereographic",-71,0,0.994,0,2082760.109`
 fills slots 0, 1, 4, 5, 6 like Transverse Mercator, and that survey's own
 metadata calls −71 the standard parallel.
