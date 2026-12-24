@@ -1618,6 +1618,11 @@ above lives in this repository:
 - `pygdb/grd_reader.py` — a fully solved reader for the sibling `.grd`
   grid format (not `.gdb`, but the same container family, and the
   first place the shared 16-byte page-primitive magic was found).
+- `pygdb/voxel_reader.py` — a clean-room reader for the sibling 3D
+  `.geosoft_voxel` (scalar) and `.geosoft_vectorvoxel` (3-component
+  vector) formats (§14), reusing the shared `0x0FF000FF`/`0x1EE100FF`
+  TLV framing, `IPJ` projection struct (§8), `GS_TYPE` constants (§4),
+  and `0f 0e ff fe 12 34 56 78` compressed stream wrapper (§7).
 - `pygdb/registry.py` — best-effort extraction of coordinate-system
   names from REG/IPJ administrative-blob content (§8-9).
 - `pygdb/gdb.py` — `GDB`, a user-facing, name-based wrapper: list
@@ -1667,3 +1672,135 @@ REG/coordinate-system record format beyond what §8 covers, and full
 decoding of the line-table record layout beyond the two fields in
 §3.2. See `provenance/notes.md`'s "Natural next steps" section for the current,
 prioritized view on what (if anything) is worth pursuing next.
+
+---
+
+## 14. Sibling 3D formats: `.geosoft_voxel` and `.geosoft_vectorvoxel`
+
+**[CONFIRMED]** end-to-end across **16 independent real public files**
+(13 `.geosoft_voxel` and 3 `.geosoft_vectorvoxel`, spanning 2008--2023,
+Quebec MERN EXAMINE and Newfoundland & Labrador GeoFiles), with **0 B
+EOF remainder** on 16/16 files and bit-exact cross-validation against
+paired public UBC-GIF `.msh`/`.mod` models and scalar component voxels.
+Full derivation and witness measurements live in `provenance/notes.md`
+§10 and `provenance/log.md` Session 27.
+
+### 14.1 Outer TLV framing (32-byte node header) — **[CONFIRMED]**
+
+Both `.geosoft_voxel` and `.geosoft_vectorvoxel` share the same
+little-endian 32-byte object/member TLV header already seen in `.gdb`
+`IPJ`/`REG` administrative blobs (§8--9):
+
+| Offset | Size | Type | Meaning | Confidence |
+|---|---|---|---|---|
+| `+0` | 4 | `uint32` | Magic: `0x0FF000FF` (`GROUP` container) or `0x1EE100FF` (`CHUNK` leaf) | **[CONFIRMED]** |
+| `+4` | 4 | `uint32` | `len_lo` — payload byte length (low 32 bits) | **[CONFIRMED]** |
+| `+8` | 4 | `uint32` | `len_hi` — `0` in 64-bit Oasis montaj; **uninitialized heap/stack bytes** in 32-bit Oasis montaj v7 (2008 Buchans files, 3/3) | **[CONFIRMED]** |
+| `+12` | 4 | `uint32` | `version` (`1` across 16/16 files) | **[CONFIRMED]** |
+| `+16` | 16 | `bytes` | ASCII tag (`VOX`, `VOXS`, `VOXINFO`, `IPJ`, `META`, `ST`, NUL-padded) or repeated member index (`0x00*16`, `0x01*16`, ...) | **[CONFIRMED]** |
+
+### 14.2 File layout — **[CONFIRMED]** (16/16 files, `0 B` EOF remainder)
+
+1. **Header (`GROUP "VOX"` → `CHUNK 00`):**
+   - **96-byte pre-header (`+0..+95`):**
+     - `+0` (`uint32`): `0xFFCC1A00` (Geosoft binary object sentinel) **[CONFIRMED]**
+     - `+4` (`uint32`): `0x564F5801` (`b"\x01XOV"`) **[CONFIRMED]**
+     - `+8` (`uint32`): `dtype_code` — same `GS_TYPE` enum as `.gdb` (§4):
+       - `4` = `GS_FLOAT` (`<f4`, 16,384 B/brick) **[CONFIRMED]** (8 files)
+       - `5` = `GS_DOUBLE` (`<f8`, 32,768 B/brick) **[CONFIRMED]** (3 files)
+       - `10` = `GS_FLOAT3D` (interleaved `3 × <f4` `(Vx, Vy, Vz)`, 49,152 B/brick, `.geosoft_vectorvoxel`) **[CONFIRMED]** (3 files)
+       - `0..3, 6..9` (integer `GS_TYPE`s) and `11` (`GS_DOUBLE3D`) **[LIKELY]** (not yet observed on a real public voxel)
+     - `+12` (`uint32`): `version` / flag (`1` on 16/16 files) **[CONFIRMED]**
+     - `+16..+27` (`3 × uint32`): `(nx, ny, nz)` grid dimensions **[CONFIRMED]**
+     - `+28..+39` (`3 × uint32`): `(ntx, nty, ntz)` tile-grid dimensions (`ceil(n / tile_size)`) **[CONFIRMED]**
+     - `+40` (`uint32`): `tile_size` (`16` on 16/16 files; `16³ = 4,096` cells/brick) **[CONFIRMED]**
+     - `+44` (`uint32`): `n_tiles` (`ntx * nty * ntz`) **[CONFIRMED]**
+     - `+48..+75` (`28 B`): uninitialized C struct padding (confirmed by MSVC stack fill `0xf49dc5ae` and leftover UTF-16 temp filename `"otmp.voxinf~"` across files) **[CONFIRMED]**
+     - `+76` (`uint32`): `tile_table_stream_bytes` — exact compressed stream length at `+96` **[CONFIRMED]**
+     - `+80` (`uint64`): `tile_data_bytes` — total byte length of Section 1 **[CONFIRMED]**
+     - `+88` (`uint64`): `voxs_section_bytes` — total byte length of Section 2 (`VOXS` cache; `0` if absent) **[CONFIRMED]**
+   - **Compressed Tile Directory (`+96..end`):** shared 16-byte Geosoft stream header (`0f 0e ff fe 12 34 56 78`, `comp_type=2` zlib) decompressing to `n_tiles × 12 B` entries of `<QI` (`tile_offset` relative to `data_base = 32 + l0`, `tile_comp_size`; `0` = all-dummy brick).
+2. **Section 1 — Compressed `16 × 16 × 16` Bricks (`data_base .. +tile_data_bytes`):**
+   - Each non-empty brick starts with the shared 16-byte Geosoft stream header (`comp_type=2` zlib on 16/16 files; `pygdb.voxel_reader` also handles `comp_type=1` LZRW1 and `0` raw).
+   - Tile index: `ti = tx + ntx * (ty + nty * tz)` **[CONFIRMED]**.
+   - Within each brick: C-order `(z, y, x)` for scalars or `(z, y, x, 3)` interleaved `(Vx, Vy, Vz)` for vector voxels, **`z = 0` at bottom** (opposite UBC-GIF `.mod`), dummy sentinel `-1.0e32` (`rDUMMY`) **[CONFIRMED]**.
+3. **Section 2 — Embedded `VOXS` Spatial Shell (`data_base + tile_data_bytes`, length `voxs_section_bytes`):**
+   - `GROUP "VOXS"` followed by a `DB_COMP_SPEED` (`comp_type=1`, canonical LZRW1) display/octree cache **[CONFIRMED]**; skipped cleanly via `voxs_section_bytes` during volume decoding.
+4. **Trailing Metadata (`GROUP "VOXINFO"`, ends at exact EOF on 16/16 files):**
+   - `CHUNK 00`: `origin_center` (`<3d`, **cell-center** of bottom-SW cell `(0, 0, 0)`), followed by `dx[nx]`, `dy[ny]`, `dz[nz]` (`<d` arrays, bottom-to-top in Z), followed by nested TLV groups:
+     - `GROUP "IPJ"`: identical to §8's 560-byte `IPJ` member 0 (shifted `-92 B` without `.gdb` blob preamble) + optional 72-byte member 4 (`authority` + `uint32` EPSG code, e.g. `EPSG:26720`) **[CONFIRMED]**.
+     - `GROUP "META"`: zlib-compressed Geosoft metadata streams **[CONFIRMED]**.
+     - `GROUP "ST"`: member 0 (`0xFFCC1A00`, `"  TS"`, `version=1`, `valid_count`, `dummy_count`, `min`, `shift`, `max`, `sum(x - shift)`, `sum((x - shift)^2)`) + member 1 histogram **[CONFIRMED]** (computed on Euclidean magnitude `||V||` for `.geosoft_vectorvoxel`).
+   - `CHUNK 01` (and optional `CHUNK 02`): 16-byte GUIDs/hashes **[LIKELY]**.
+
+### 14.3 Sibling `.geosoft_3dv` note — **[CONFIRMED]**
+
+See §16 below for the full clean-room specification of `.map` and `.geosoft_3dv` OLE2 containers.
+
+---
+
+## 15. Sibling 3D surface format (`.geosoft_surface`)
+
+**[CONFIRMED]** end-to-end across **4 real public files** (**16 surface shells, 375,977 vertices, 728,212 triangles**, Newfoundland & Labrador GeoFiles `013K0365`, `013K0374`, `013K0376`, `014E0232`), with **0 B remainder** on every `GEOSURFACE` and `GEOPROPS` stream and direct cross-validation against all **4 paired `.geosoft_voxel` witnesses** (`1e-9`--`1e-6` trilinear median match to `SecondarySourceMeasure`; unit normals accurate to `3.33e-16`). See `provenance/notes.md` §11 and `provenance/log.md` Session 28.
+
+### 15.1 OLE2 container & storage layout — **[CONFIRMED]**
+
+Standard OLE2 Compound Binary File (CFBF v3/v4) containing:
+
+- `info` — TLV `GROUP "GEOSURFACEFILE"` (`CHUNK 00`: `0xFFCC1A00`, `version: u32`, `file_guid: 16 B`, `n_surfaces: u32`, `surface_guids: 16 B × n_surfaces`; `CHUNK 01`: 16 B).
+- `ipj` — standard TLV `GROUP "IPJ"` (§8, §14.2).
+- `surfaces/{<guid-prefix>~1/` — one OLE2 storage per surface shell (31-char truncated GUID folder name matched by prefix to `surface_guids`), containing:
+  - `properties` — TLV `GROUP "GEOPROPS"` (`0xFFCC1A00`, `ver: u32`, `n_props: u32`, followed by `n_props` entries of `<klen: u32> <key_utf8> <vtype: u32> <value>` and 4 trailing zero bytes):
+    - `vtype == 1`: `int32` (`4 B`, e.g. `DefaultRenderMode`, `Version`)
+    - `vtype == 5`: `float64` (`8 B`, e.g. `DefaultTransparency`, `SecondarySourceMeasure` = isosurface value, `SourceMeasure`; `-1e32` = dummy)
+    - `vtype == 6`: `GUID` (`16 B` mixed-endian UUID, e.g. `SourceGuid`)
+    - `vtype == 7`: length-prefixed UTF-8 string (`u32 len` + bytes, e.g. `Name`, `Type = "ISOSURFACE"`, `SourceName`)
+    - `vtype == 9`: 4-byte Geosoft color `(alpha, B, G, R)` (e.g. `DefaultColour`)
+  - `geometry` — TLV `GROUP "GEOSURFACE"` (`0xFFCC1A00`, `ver: u32`, `n_components: u32`), followed by `n_components` mesh blocks:
+    - Component header (`36 B`): `<0xFFCC1A00, cver: u32, cflags: u32, cid: u32, area: f64, volume: f64, n_vertices: u32>`
+    - Vertex buffer (`n_vertices × 48 B`): `<6d` = `(x, y, z, nx, ny, nz)` (world coordinates + unit vertex normals)
+    - Triangle count (`u32`) + triangle buffer (`n_triangles × 36 B`): `<3I3d` = `(v0, v1, v2, fnx, fny, fnz)` (0-based vertex indices + unit face normals)
+    - Footer (`16 B`): `<0xFFCC1A00, flags: u32, extra: f64>`
+
+---
+
+## 16. Sibling 2D/3D map containers (`.map` and `.geosoft_3dv`)
+
+**[CONFIRMED]** across real public `.map` and `.geosoft_3dv` files from Newfoundland & Labrador GeoFiles (`014E0232`, `013K0374`, `013K0376`): **54 / 54** `MVIEW` vector group streams parsed with zero framing errors.
+
+### 16.1 OLE2 container structure — **[CONFIRMED]**
+
+Both `.map` (2D maps) and `.geosoft_3dv` (3D views) share the same OLE2 Compound Binary container:
+
+- `info` (`12 B`): magic `b"MAP\x1a"` + version/flags.
+- `reg`: TLV `GROUP "REG"` → `0xFFCC1A00 "REG "` + `0xFFCC1A00 "VV  "` with negative `GS_TYPE` string stride (`-256` = 256 B fixed slots containing `"KEY\0VALUE\0"`).
+- `views/<view_name>/`: one storage per view (`base`, `data`, `3d`, etc.):
+  - ` viewdata /ipj`, ` viewdata /reg`, ` viewdata /_3dn` (3D camera), ` viewdata /view3d_tree`
+  - Individual vector/display group streams (`contour_*`, `path_*`, `spf_*`, `symb_*`, `surpac_*`, `agg_*`, `vox_*`, `surf_*`, `vector_*`).
+- `packedfiles/`: byte-for-byte embedded Geosoft `.grd` grids (readable via `read_grd`), `.xml`/`.gi` sidecars, and embedded imagery.
+
+### 16.2 `MVIEW` vector-group opcode framing — **[CONFIRMED]**
+
+Each vector group stream is a sequential stream of 2-byte records `<op: u8, flags: u8>`:
+
+- `op == 0x00, flags == 0x00`: **End-of-group terminator** (bytes after this are slack space from in-place edits).
+- `flags & 0x80` set: **Variable-length record** — `<plen: u32>` followed by `plen` payload bytes.
+- `flags == 0x01`: **Fixed-length 8-byte record** — `8` payload bytes.
+
+Confirmed geometry & object opcodes:
+
+| Opcode | Flags | Payload Layout | Meaning |
+|---|---|---|---|
+| `0x5E` | `0x01` | `<d` (8 B) | Contour elevation / Z-level (`float64`) |
+| `0xF4` | `0x81` | `<4d` (32 B) | 2D line segment `(x0, y0, x1, y1)` |
+| `0xF5` | `0x81` | `<2d × N` | 2D open polyline (contours, survey paths) |
+| `0xF6` | `0x81` | `<2d × N` | 2D closed polygon (contour rings, claims) |
+| `0xF7` | `0x81` | `<4d` (32 B) | 2D rectangle `(x0, y0, x1, y1)` |
+| `0xF9` | `0x81` | `<4d × K` | 2D multi-segment lines |
+| `0x0E` | `0x82` | `<2I` `(n_rings, n_pts)` + `u32[n_rings]` + `<2d × n_pts` | 2D multi-ring polygon |
+| `0x30` | `0x82` | `<2d` `(x, y)` + optional UTF-8 BOM + NUL-terminated text | 2D text label |
+| `0x20` | `0x83` | `<I` `n_pts` + `<3d × n_pts` | 3D polyline / drillhole trace |
+| `0x34` | `0x83` | `<4d` (32 B) | 3D point / symbol `(x, y, z, value/size)` |
+| `0x86` | `0x81` | `<9d` (72 B) | 3D local-to-world plane transform |
+| `0x58`/`0x61`/`0x63` | `0x82` | TLV `GROUP` (`AGG`, `VOXD`, `VOXSURF`) | Embedded grid/voxel/surface display object |
+| `0x66` | `0x82` | TLV `GROUP "VECTOR3D"` (`0xFFCC1A00 "3TCV"` + two `VV` `GS_FLOAT3D` arrays `positions`, `vectors`, + source path + `REG`) | 3D vector arrows (e.g. MVI magnetization vectors) |

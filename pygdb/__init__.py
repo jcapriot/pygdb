@@ -36,6 +36,18 @@ from .gdb_reader import (
 )
 from .grd_reader import GrdHeader, GRDParseWarning, read_grd
 from .lzrw1 import LZRW1DecodeError
+from .map_reader import (
+    GeosoftMap,
+    MapParseWarning,
+    MapPolygon2D,
+    MapPolyline2D,
+    MapTextLabel,
+    MapVector3D,
+    MapVectorGroup,
+    MapView,
+    PackedGrid,
+    read_map,
+)
 from .registry import (
     ChannelMaker,
     DisplayListEntry,
@@ -47,7 +59,22 @@ from .registry import (
     find_display_lists,
     find_projection_parameters,
 )
+from .surface_reader import (
+    GeoSurface,
+    GeoSurfaceComponent,
+    GeoSurfaceFile,
+    SurfaceParseWarning,
+    read_surface,
+)
 from .unseen import GDBUnseenFeatureWarning, unseen_feature_report
+from .voxel_reader import (
+    VoxelData,
+    VoxelHeader,
+    VoxelParseWarning,
+    VoxelStats,
+    read_voxel,
+    read_voxel_header,
+)
 
 __all__ = [
     "GDB",
@@ -60,10 +87,27 @@ __all__ = [
     "GDBParseWarning",
     "GDBUnseenFeatureWarning",
     "GRDParseWarning",
+    "GeoSurface",
+    "GeoSurfaceComponent",
+    "GeoSurfaceFile",
+    "GeosoftMap",
     "GrdHeader",
     "LZRW1DecodeError",
     "LineRecord",
+    "MapParseWarning",
+    "MapPolygon2D",
+    "MapPolyline2D",
+    "MapTextLabel",
+    "MapVector3D",
+    "MapVectorGroup",
+    "MapView",
+    "PackedGrid",
     "ProjectionParameters",
+    "SurfaceParseWarning",
+    "VoxelData",
+    "VoxelHeader",
+    "VoxelParseWarning",
+    "VoxelStats",
     "check_magic",
     "exact_line_table_start",
     "find_blob",
@@ -83,6 +127,10 @@ __all__ = [
     "read_channels",
     "read_grd",
     "read_lines",
+    "read_map",
+    "read_surface",
+    "read_voxel",
+    "read_voxel_header",
     "unseen_feature_report",
 ]
 
