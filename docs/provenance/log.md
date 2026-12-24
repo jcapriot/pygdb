@@ -4715,3 +4715,32 @@ ground-truth witnesses (notes §10, spec §14).
   `VoxelParseWarning`, plus `to_xarray()` and centroid-verified `to_geoh5()`),
   exported in `pygdb/__init__.py`, with synthetic unit tests in
   `tests/test_voxel_reader.py`.
+
+## Session 28 -- Sibling OLE2 formats: `.geosoft_surface`, `.map`, and `.geosoft_3dv` (2026-12-24)
+
+Extended clean-room coverage to Geosoft's OLE2 Compound Binary family
+(`.geosoft_surface` 3D meshes and `.map`/`.geosoft_3dv` 2D/3D map views)
+using 8 real public files from Newfoundland & Labrador GeoFiles (`013K0365`,
+`013K0374`, `013K0376`, `014E0232`) plus paired `.geosoft_voxel` and `.grd`
+witnesses (notes §11, spec §15--16).
+
+- **`.geosoft_surface`:** Decoded `GEOSURFACEFILE`, `GEOPROPS` typed
+  key-value metadata, `IPJ` CRS, and `GEOSURFACE` uncompressed 3D triangle
+  meshes (`48 B/vert` XYZ+normal, `36 B/tri` indices+face-normal) with `0 B`
+  remainder on all 16 shells (`375,977` vertices, `728,212` triangles) and
+  cross-validated every shell against its paired `.geosoft_voxel` via
+  trilinear interpolation (`1e-9`--`1e-6` match to `SecondarySourceMeasure`).
+- **`.map` & `.geosoft_3dv`:** Decoded `MAP\x1a` OLE2 layout, `REG`
+  key/value streams, per-view `IPJ`, byte-for-byte embedded `packedfiles/`
+  `.grd` grids (via `pygdb.read_grd`), and `54 / 54` `MVIEW` vector-group
+  streams (`0x00 0x00` EOF terminator caught in-place edit slack in
+  `titles_1`, `agg_measured_mag`, and `surf_*`), including 2D contours with
+  `0x5E` Z-values, survey paths, multi-ring polygons (`0x0E/0x82`), UTF-8
+  text labels (`0x30/0x82`), 3D polylines (`0x20/0x83`), 3D point clouds
+  (`0x34/0x83`), and `VECTOR3D` (`0x66/0x82`) arrow arrays.
+- **Implementation:** Added `pygdb/_ole2.py`, `pygdb/surface_reader.py`
+  (`read_surface`, `to_obj`, `to_ply`, `to_geoh5`), and `pygdb/map_reader.py`
+  (`read_map`, `to_geojson`, `extract_packed_files`), exported from
+  `pygdb/__init__.py`, with synthetic unit tests in
+  `tests/test_surface_and_map_reader.py` (`298 passed, 62 skipped`, `ruff`
+  clean).

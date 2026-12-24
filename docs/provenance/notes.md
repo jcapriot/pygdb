@@ -5520,3 +5520,23 @@ archives:
      emits `VoxelParseWarning` until verified against real files.
    - Rotated voxels (non-zero Z-axis yaw in `IPJ` member 1) have not yet been
      observed (all 16 real files have `IPJ` member 1 orientation unset).
+
+---
+
+## 11. Sibling OLE2 Formats: `.geosoft_surface`, `.map`, and `.geosoft_3dv` (Session 28)
+
+Clean-room derivation against 8 real public files from Newfoundland & Labrador
+GeoFiles (`013K0365`, `013K0374`, `013K0376`, `014E0232`): 4 `.geosoft_surface`
+files (paired with all 4 `.geosoft_voxel` source models), 3 `.geosoft_3dv`
+views, and 1 Oasis montaj `.map` (`1558M_Ground Mag_N83.map`, paired with
+`1558M_Ground Mag.grd`).
+
+1. **`.geosoft_surface` (`pygdb/surface_reader.py`) — [CONFIRMED]:**
+   - OLE2 container (`info` = `GEOSURFACEFILE`, `ipj` = `IPJ`, `surfaces/{guid~1}/{properties,geometry}`).
+   - `GEOPROPS` typed key-value table (`1=i32, 5=f64, 6=GUID, 7=UTF-8 string, 9=(A,B,G,R)` color) recovers `Name`, `Type`, `SourceName`, `SecondarySourceMeasure` (isosurface threshold), `DefaultColour`, and `DefaultTransparency` with `0 B` remainder across all 16 shells.
+   - `GEOSURFACE` geometry stream stores `n_components` uncompressed meshes: `n_vertices × 48 B` (`<6d` = `x, y, z, nx, ny, nz`) + `n_triangles × 36 B` (`<3I3d` = `v0, v1, v2, fnx, fny, fnz`) + 16 B footer (`0xFFCC1A00`).
+   - **Independent voxel cross-validation:** Trilinearly interpolating each paired `.geosoft_voxel` (`pygdb.read_voxel`) at mesh vertices matched `SecondarySourceMeasure` across all 16 shells (`375,977` vertices, `728,212` triangles): e.g. `Near Miss` `Isosurface 0.0001` median error `4.62e-9`, `032554M` `Isosurface 0.001` median error `2.44e-8`, `033875` `Isosurface >0.0005` median error `1.04e-7`; unit normals accurate to `3.33e-16`.
+2. **`.map` & `.geosoft_3dv` (`pygdb/map_reader.py`) — [CONFIRMED]:**
+   - Identical OLE2 container (`info` = `MAP\x1a`, `reg`, `views/<name>/`, `packedfiles/`).
+   - `54 / 54` `MVIEW` vector-group streams walked cleanly using the 2-byte `<op, flags>` framing (`flags & 0x80` = `u32`-prefixed variable record, `flags == 0x01` = 8-byte fixed record, `(0x00, 0x00)` = end-of-group terminator guarding against in-place edit slack).
+   - Confirmed 2D contours (`0x5E` Z-level + `0xF5`/`0xF6` UTM coords), 7,739-pt survey flight paths (`path_1558m_ground mag`), multi-ring claim polygons (`0x0E/0x82`), UTF-8 labels (`0x30/0x82`), 3D drillholes (`0x20/0x83`), 3D symbol clouds (`0x34/0x83`, 21,988 pts in `013K0376`), `VECTOR3D` (`0x66/0x82`, `18,522` MVI arrow vectors), and embedded `packedfiles/` `.grd` grids decoded directly via `pygdb.read_grd`.
