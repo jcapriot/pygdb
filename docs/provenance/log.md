@@ -4672,3 +4672,46 @@ The registry does hold the array display settings (`PROFILE_*_WINDOW`,
 `PROFILE_ARRAY_COLORS`, and the IP window times of `Wollaston North`), none of
 it documented before. `+92` = 4 is on 31 latitude and longitude channels.
 Dead end: `+86` as protection (three values) or as array base type.
+
+## Session 27 -- Sibling 3D voxel formats: `.geosoft_voxel` and `.geosoft_vectorvoxel` (2026-12-24)
+
+Reverse-engineered Geosoft's `.geosoft_voxel` (3D scalar) and
+`.geosoft_vectorvoxel` (3D vector) binary formats from scratch against 16
+real public files from Quebec (MERN EXAMINE `GM70180`, `GM70792`) and
+Newfoundland & Labrador (GeoFiles `012A1382`, `012I0336`, `013K0376`),
+spanning 2008--2023, using paired public UBC-GIF `.msh`/`.mod` models and
+paired scalar component voxels (`Susc_X`/`Susc_Y`/`Susc_Z`) as independent
+ground-truth witnesses (notes §10, spec §14).
+
+- **Framing & tile layout:** Confirmed both formats use the same 32-byte
+  `0x0FF000FF` (`GROUP`) / `0x1EE100FF` (`CHUNK`) TLV container seen in
+  `.gdb` `IPJ`/`REG` blobs, wrapping a 96-byte `VOX` pre-header + zlib
+  tile directory (`<QI` offset/size per `16×16×16` brick), followed by
+  Section 1 (zlib-compressed bricks with the shared `0f 0e ff fe 12 34 56 78`
+  stream header), Section 2 (embedded `VOXS` cache using `DB_COMP_SPEED`
+  LZRW1), and trailing `VOXINFO` landing at exact EOF (`0 B` remainder) on
+  16/16 files.
+- **Early bug caught & fixed:** Initial `<IQ` tile-entry unpack gave bogus
+  offsets; switching to `<QI` matched `max(offset + size) == tile_data_bytes`
+  to the exact byte on all 16 files. Fetching 2008 Buchans files (Oasis montaj
+  v7.0.1 32-bit) caught non-zero uninitialized garbage in TLV header bytes
+  `+8..+11` (`len_hi`), fixed by falling back to 32-bit `len_lo` when
+  `len_64` exceeds buffer bounds.
+- **Bit-exact witness verification:** All 3 paired UBC-GIF scalar models
+  (`float32` uniform and `float64` variable-`dz`) matched to machine
+  precision (`5.55e-17`--`7.1e-15`), confirming `ti = tx + ntx*(ty + nty*tz)`,
+  brick `(z, y, x)` C-order with `z=0` at bottom, and cell-center origin in
+  `VOXINFO`. `Chalice_MVI-Susceptibility_MVI.geosoft_vectorvoxel` (`dtype=10`,
+  `GS_FLOAT3D`) matched paired `Susc_X`/`Susc_Y`/`Susc_Z` scalar voxels with
+  `max_err = 0.0` across all 412,776 × 3 cells.
+- **Metadata & `.geosoft_3dv`:** Confirmed `VOXINFO` embeds `origin_center`,
+  `dx`/`dy`/`dz`, the exact §8 560-byte `IPJ` struct (plus 72-byte member 4
+  `EPSG:26720` on Moran Lake 2023), `META`, and `ST` (valid/dummy counts and
+  shifted-origin statistics matching decoded NumPy arrays on 16/16 files).
+  Inspected 3 `.geosoft_3dv` files and confirmed they are OLE2 Compound
+  Binary 3D View/Map containers (`views/3d/` with `VOXD`/`VOXSURF`/`VECTOR3D`).
+- **Implementation:** Added `pygdb/voxel_reader.py` (`read_voxel`,
+  `read_voxel_header`, `VoxelData`, `VoxelHeader`, `VoxelStats`,
+  `VoxelParseWarning`, plus `to_xarray()` and centroid-verified `to_geoh5()`),
+  exported in `pygdb/__init__.py`, with synthetic unit tests in
+  `tests/test_voxel_reader.py`.

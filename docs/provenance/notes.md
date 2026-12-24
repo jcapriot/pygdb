@@ -5440,3 +5440,83 @@ readable content is still not fully mapped.
     empty-placeholder pattern, a real varying 4-byte value instead.
     Only 6-8 real instances found so far, not investigated beyond
     confirming they aren't a line-count-threshold artifact.
+
+---
+
+## 10. Sibling 3D formats: `.geosoft_voxel` and `.geosoft_vectorvoxel`
+
+**[CONFIRMED]** end-to-end across **16 independent real public files**
+(13 `.geosoft_voxel` and 3 `.geosoft_vectorvoxel`) fetched via HTTP
+206 range requests from two public government geological survey
+archives:
+
+- **Quebec MERN EXAMINE** (`GM70180` Martigny: `IP_INV3D_MRT_Chargeability`,
+  `IP_INV3D_MRT_Resistivity`, `Ampl_MAG_MARTIGNY` + paired UBC-GIF `.msh`/`.mod`;
+  `GM70792` Chalice: `Chalice_Final Susceptibility-MVI.geosoft_vectorvoxel`,
+  `Chalice_MVI-Susceptibility_MVI.geosoft_vectorvoxel`, `MVI__clipped.geosoft_vectorvoxel`,
+  `Chalice_Susc_X/Y/Z.geosoft_voxel`, `Mesh.geosoft_voxel`, `Mesh_clipped.geosoft_voxel`).
+- **Newfoundland & Labrador GeoFiles** (`012A1382` Buchans, 2008 Oasis montaj
+  v7.0.1 32-bit: `BJ inversion_Chargeability`, `BJinversion_Chargeability`,
+  `BJinversion_Resistivity` + XML sidecars; `012I0336` Daniels Harbour:
+  `DH_IRF1-density contrast model` + paired UBC-GIF `.msh`/`.mod`; `013K0376`
+  Moran Lake 2023: `033875_033883M_MVI_MVI.geosoft_vectorvoxel`).
+
+### Key derivations & ground-truth cross-validation
+
+1. **Shared Geosoft primitives ([CONFIRMED]):**
+   - Outer framing uses the exact 32-byte `0x0FF000FF` (`GROUP`) /
+     `0x1EE100FF` (`CHUNK`) TLV headers seen in `.gdb` `IPJ`/`REG` blobs (§6.7--6.8).
+   - **Legacy 32-bit TLV `len_hi` catch:** All 3 2008 Buchans files (Oasis montaj
+     v7.0.1) write `uint32` payload length at `+4..+7` and leave non-zero
+     uninitialized memory at `+8..+11` (e.g. `0x34007da1`, `0xaf10244c`,
+     `0x26a04fbe`). Masking to `len_lo` when `len_64` exceeds EOF yields
+     `0 B` EOF remainder on all 3 files and exact `ST` stats matches.
+   - Pre-header bytes `+48..+75` (`28 B`) are confirmed uninitialized struct
+     padding (`0xf49dc5ae` repeated in `Ampl_MAG_MARTIGNY`; UTF-16-LE
+     `"otmp.voxinf~"` in `Chalice_Susc_X/Y/Z`); `+76` (`uint32`) equals the
+     exact compressed byte length of the tile-directory stream at `+96` on
+     16/16 files.
+   - Tile directory entries are `<QI` (`tile_offset` uint64, `tile_comp_size`
+     uint32); `max(offset + size) == tile_data_bytes` to the exact byte on
+     16/16 files.
+   - Embedded Section 2 (`VOXS`) starts with `GROUP "VOXS"` followed by a
+     `DB_COMP_SPEED` (`comp_type=1`, `marker=0xF4E5D6C7` canonical LZRW1)
+     stream identical to §6.5c.
+2. **Bit-exact UBC-GIF `.msh`/`.mod` scalar verification ([CONFIRMED]):**
+   - `IP_INV3D_MRT_Chargeability` (`47×64×7`, `GS_FLOAT`): 14,112 / 14,112
+     valid cells matched, `max_err = 7.1e-15`.
+   - `Ampl_MAG_MARTIGNY` (`57×83×25`, `GS_FLOAT`): 78,675 / 78,675 valid
+     cells matched, `max_err = 5.55e-17`.
+   - `DH_IRF1-density contrast model` (`88×87×36`, `GS_DOUBLE`, non-uniform
+     `dz` from `45.60 m` to `12.50 m`): 92,960 / 92,960 valid cells matched,
+     `max_err = 5.55e-17`.
+   - Confirmed `VOXINFO` origin is the **cell-center** of bottom-SW cell
+     `(0, 0, 0)` (exact match to UBC corner + `(dx[0]/2, dy[0]/2, dz_bot[0]/2)`),
+     and brick Z runs **bottom-to-top** (reverse of UBC `.mod`).
+3. **Bit-exact `.geosoft_vectorvoxel` verification ([CONFIRMED]):**
+   - `dtype_code == 10` (`GS_FLOAT3D`) stores `16×16×16×3` interleaved
+     `float32` bricks (`49,152 B/tile`).
+   - `Chalice_MVI-Susceptibility_MVI.geosoft_vectorvoxel` (`156×98×27×3`)
+     matched paired scalar component voxels `Chalice_Susc_X`, `Susc_Y`,
+     `Susc_Z` across all **412,776 × 3** cells with **`max_err = 0.0`**,
+     **`mean_err = 0.0`**, and **`0` dummy-mask mismatches**.
+4. **`VOXINFO` nested `IPJ` + `ST` verification ([CONFIRMED]):**
+   - `IPJ` member 0 is byte-for-byte identical in layout to §6.7b's `.gdb` `IPJ`
+     struct shifted by `-92 B` (no `.gdb` blob preamble); `033875_033883M_MVI_MVI`
+     carries member 4 `EPSG` + `uint32(26720)` (`NAD27 / UTM zone 20N`).
+   - `ST` member 0 (`valid_count`, `dummy_count`, `min`, `shift`, `max`,
+     `sum(x - shift)`, `sum((x - shift)^2)`) matched decoded NumPy arrays on
+     **16/16 files** (`||V||` Euclidean magnitude for vector voxels).
+5. **`.geosoft_3dv` inspection ([CONFIRMED]):**
+   - Verified 3 public `.geosoft_3dv` files (`033875_033883M_MVI.geosoft_3dv`
+     OLE2 v4; `Chalice_Final Susceptibility-MVI.geosoft_3dv` &
+     `Chalice_MVI-Susceptibility.geosoft_3dv` OLE2 v3) are Geosoft 3D View /
+     Map OLE2 containers (`views/3d/` holding `ipj`, `reg`, `_3dn`, `VOXD`,
+     `VOXSURF`, `VECTOR3D`) rather than primary voxel data files.
+6. **Still open / `[LIKELY]`:**
+   - Integer/thematic voxels (`GS_BYTE`/`GS_SHORT`/`GS_LONG`, etc.) and
+     `GS_DOUBLE3D` (`dtype_code=11`) have not yet been observed in a real
+     public file; `voxel_reader.py` supports them via `GS_TYPE` constants and
+     emits `VoxelParseWarning` until verified against real files.
+   - Rotated voxels (non-zero Z-axis yaw in `IPJ` member 1) have not yet been
+     observed (all 16 real files have `IPJ` member 1 orientation unset).
