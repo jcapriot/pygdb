@@ -4710,6 +4710,51 @@ so I read them as leftovers of the larger database the one-line files were cut
 from. The other 29 files and `Mag_OML_BL6` follow the rule. Both tests now list
 these files as known cases.
 
-Started the scan of the 1,092 Saskatchewan files over 4 MB (headers and
-administrative blobs only, two workers), recording page size, compression level
-and the extension list per file.
+Then the scan of the 1,092 Saskatchewan files over 4 MB (the file header and
+administrative blobs only, two workers, nothing kept). 1,078 read fully, 14 did
+not (2 not `.gdb`, 2 HTTP 403, 5 timeouts or dropped connections, 5 whose
+pre-blob region was too large to fetch, over 32 MB). Of the 1,078:
+
+- 1,068 have 1,024-byte pages and 10 do not. 2,048: the four `EMFlow*` files
+  (`EMFlowB_subset`, `EMFlowdBdtrawfiltered_final_subset`, `EMFlowZ_Miller`,
+  `EMFlowBZ_Miller`). 16,384: five files (four `GL130063_Canexplor_*` and
+  `P22061_VLF_TwinLakes`). 4,096: `FDL.sgy.gdb`. Neither 4,096 nor 16,384 had
+  been seen before. 16,384 is beyond the 64 to 4,096 range gxpy gives, as
+  32,768 is.
+- `comp_level` (all 1,092 headers): 0 in 409, 1 in 366, 2 in 310, and 3 in
+  two (`EMFlowZ_Miller` and `EMFlowBZ_Miller`). Level 3 is not in the vendor
+  list we have (0 to 2), so its meaning is [UNKNOWN] (notes 6.5g).
+- Extension list: 80 bytes (empty) in 1,037, the 267-byte form in one
+  (`blacklake_south.gdb`, 4.4 MB, which also has five IP array keys), and no
+  extension object read in 40. The 267-byte list still goes only with
+  DC/IP-looking files (notes 6.3j).
+
+For the cutoff I read the blob headers of the live data blobs (one 56-byte range
+request each) in the four `EMFlow*` files and two of the five 16,384-byte files
+(`GL130063_Canexplor_McLennan_Final`, `GL130063_Canexplor_BorysLake_Finals`).
+In the 2,048-byte files the largest plain blob is 1,944 bytes and the smallest
+compressed one 2,064, which tightens that bracket from 1,878 to 2,152 (notes
+6.5g). The 16,384 files give a first bracket, 15,768 plain to 17,104
+compressed. The scan of the other four files was cut short and its results
+were lost to a scratch-folder cleanup, so I am downloading all ten files to
+read them locally .
+
+All ten files (about 671 MB) then came down (`GL130063_Canexplor_McLennan_Final` needed a resumed transfer) and were read locally with the reader.
+The 2,048 bracket stands at 1,944 plain to 2,064 compressed over every blob in
+them, with none on the wrong side. The five 16,384-byte files give 16,256 plain
+(`Brabant`) to 16,632 compressed (`Larocque`), and `FDL.sgy` (4,096) has 92
+compressed blobs and none plain (smallest 72,004). The fixed offset of -24 to -21
+fits every page size, and a fixed fraction of the page does not (notes 6.5g). The two `comp_level` 3 files hold only
+`DB_COMP_SIZE` chunks (2,546 blobs, subtype 2) and decode to logical values
+(positions 28.3 m apart, `FID` increasing, `Line` equal to the line on 57 of 57
+lines). The reader's warning that the chunk subtype disagrees with the level
+fired for each of those blobs, so it is now said once per file.
+
+I tried to name the zlib setting behind level 3 by re-compressing the
+decompressed bytes and comparing with the stored stream. As a control, the
+seven `comp_level` 2 files (362 blobs, all `78 01`) match `zlib` level 1 exactly,
+every one, which is new (notes 6.5g). The level-3 streams begin `78 9c`, and
+level 6 matches only 12 of 80 blobs of `EMFlowZ_Miller`, with the rest
+differing from the third byte on, so they were most likely made by a different
+deflate build. Also read gxpy's public source: it knows only the three
+compression constants (none, speed, size), with no zlib level setting.

@@ -205,7 +205,11 @@ BLOB_CLASSES_SEEN = frozenset({100, 200, 202})
 # that gap, or one on the wrong side of it, narrows the range.
 COMPRESSION_BRACKETS = {
     1024: (1000, 1004),
-    2048: (1878, 2152),
+    2048: (1944, 2064),
+    # No plain blob has been seen at 4,096 yet (`FDL.sgy` holds 92 compressed
+    # ones, the smallest 72,004), so any plain blob there is informative.
+    4096: (0, 72004),
+    16384: (16256, 16632),
     32768: (31664, 32788),
 }
 # A data blob's fiducial pair only has to decode: increments of 1.0, 0.33,

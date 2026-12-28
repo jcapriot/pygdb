@@ -1348,3 +1348,78 @@ def test_quebec_sigeom_files(samples_dir):
     lambert = projections["NAD83 / Quebec Lambert"]
     assert lambert.method_code == 3
     assert lambert.parameters == (60.0, 46.0, 44.0, -68.5, None, 0.0, 0.0, None)
+
+
+def test_size_codec_streams_are_stock_zlib_level_1(all_gdb_sample_paths):
+    """
+    docs/spec.md section 7: every `DB_COMP_SIZE` stream in a `comp_level` 2
+    file (362 blobs in seven files) begins `78 01` and is byte-identical to
+    stock zlib level 1 on its decompressed bytes. The two `comp_level` 3
+    files (`EMFlow*_Miller`) are not: they begin `78 9c`.
+    """
+    from pygdb.gdb_reader import iter_blobs
+
+    checked = 0
+    for path in all_gdb_sample_paths:
+        with open(path, "rb") as f:
+            header = header_fields(f.read(4096))
+            if header["comp_level"] != 2:
+                continue
+            page_size = header["page_size"]
+            for blob in list(iter_blobs(path))[:200]:
+                if blob.reserved_200 != 202:
+                    continue
+                f.seek(blob.offset + 56)
+                span = f.read(blob.n_pages * page_size - 56)
+                d = zlib.decompressobj()
+                raw = d.decompress(span[16:])
+                stored = span[16 : len(span) - len(d.unused_data)]
+                level1 = zlib.compressobj(1)
+                assert level1.compress(raw) + level1.flush() == stored, (
+                    f"{_basename(path)} blob {blob.blob_index}"
+                )
+                checked += 1
+    if not checked:
+        pytest.skip("no comp_level 2 sample with compressed blobs")
+
+
+def test_comp_level_3_files_decode_and_warn_once(samples_dir):
+    """
+    The two Saskatchewan `EMFlow*_Miller` files declare `comp_level` 3, and
+    every compressed blob carries the `DB_COMP_SIZE` chunk subtype. They
+    decode to logical values (`Line` equal to the line, `FID` increasing), and
+    the subtype/level disagreement is said once per file, not per blob.
+    """
+    from pygdb.gdb_reader import _SUBTYPE_MISMATCH_WARNED
+
+    path = os.path.join(samples_dir, "Other_Agencies", "EMFlowZ_Miller.gdb")
+    if not os.path.exists(path):
+        pytest.skip("EMFlowZ_Miller.gdb not present locally")
+    _SUBTYPE_MISMATCH_WARNED.clear()
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        db = GDB(path)
+        for line in db.line_names[:10]:
+            fid = np.asarray(db.read(line, "FID"), float)
+            assert np.all(np.diff(fid) > 0)
+            assert np.all(
+                np.asarray(db.read(line, "Line"), float) == fid * 0 + float(line[1:])
+            )
+    assert len([w for w in caught if "disagrees" in str(w.message)]) == 1
+
+
+def test_compression_cutoff_notice_is_silent_on_the_corpus(all_gdb_sample_paths):
+    """
+    No sample file has a blob that narrows the plain/compressed cutoff
+    (`unseen.COMPRESSION_BRACKETS`), over 96 files with compressed blobs.
+    """
+    from pygdb import unseen
+
+    for path in all_gdb_sample_paths:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            db = GDB(path)
+            blobs = list(db._ensure_blob_index().values())
+            findings = unseen._find_cutoff(path, blobs, db.page_size)
+            db.close()
+        assert findings == [], f"{_basename(path)}: {findings[0].evidence}"

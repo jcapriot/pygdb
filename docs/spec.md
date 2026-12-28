@@ -92,12 +92,12 @@ from the start of the file.
 | 32 | int32 | `cache` — number of slots at the end of the blob directory (§2.2), which hold the free list of superseded blobs | **[LIKELY]** | 100 in most files, matching the vendor's documented `GXDB` default (`cache=100`); larger in others (500, 1000, 2500, 3750, 5000, 10000). The directory array is exactly `word 44 = word 60 + cache` slots of 6 bytes. |
 | 36 | int32 | `lines_max` — line-table capacity | **[CONFIRMED]** | Equals word 88 in 23 of 23 files, and word 48 == `lines_max` × `chans_max` in 23 of 23. |
 | 40 | int32 | `users_max` — user-table capacity | **[CONFIRMED]** | Equals word 96 in 23 of 23 files. |
-| 100 | int32 | `page_size` — the paging stride used elsewhere in the file (§5, §6) | **[LIKELY]**, but strongly corroborated | 1,024 in 150 of 152 distinct sample files, compressed or not. The two exceptions are compressed files: one with 2,048 (`GM75253_Mag_OML_BL6`, Quebec) and one with 32,768, each of which independently turned out to be its real on-disk paging stride (§6) — strong indirect confirmation. |
+| 100 | int32 | `page_size` — the paging stride used elsewhere in the file (§5, §6) | **[LIKELY]**, but strongly corroborated | 1,024 in 150 of 152 distinct sample files, compressed or not. The headers of 1,078 further Saskatchewan files over 4 MB (read remotely, not kept) show 1,068 at 1,024 and ten others: 2,048 (four), 4,096 (one) and 16,384 (five). The two exceptions are compressed files: one with 2,048 (`GM75253_Mag_OML_BL6`, Quebec) and one with 32,768, each of which independently turned out to be its real on-disk paging stride (§6) — strong indirect confirmation. |
 | 104 | int32 | `index_size` — the size in bytes of everything up to the end of the symbol tables (vendor `DB_INFO_INDEX_SIZE`) | **[CONFIRMED]** | Exactly `channel_table_start + (chans_max + users_max) × 128 + 8` in 23 of 23 files; the blob region then starts at the next page boundary (offset 108). (It was earlier read as *close to but not exactly on* the end of the symbol tables: the missing piece is the 8 trailing bytes.) |
 | 108 | int32 | `blob_start_page` — the **page number** where the blob/data region begins | **[CONFIRMED]** | Multiply by `page_size` (offset 100) to get the absolute byte offset of the very first blob header. Verified exactly on 16+ real files across every compression mode (§6.3). |
 | 112 | int32 | Number of pages in the blob region | **[CONFIRMED]** | Equals `file_size / page_size − blob_start_page` in 23 of 23 files (also the sum of every blob's `n_pages`, where checked). |
 | 116 | int32 | **Lost pages**: the page count of orphaned blobs (referenced by no data or registry slot) that the free list (§2.2) could not hold | **[CONFIRMED]** arithmetic | Unexplained exceptions: GSQ `Rad_1098.gdb` reads 5 with no orphaned blob (its free list has room; the blob region has one gap of 63 empty pages), and two Quebec SIGEOM single-line databases (`GM75247_2024_L-0`, `GM75247_2025_L2200E`) read 0 with 755 and 2,170 pages of unreferenced blobs after the last live blob **[LIKELY]** leftovers of other lines, not counted. Otherwise exact on every file examined except resized databases (§2.2), 48 of 49 (the 23 below plus 26 added in Session 12, including two more non-zero cases, each predicted from the free list: `long_valley_ed.gdb` 1,148 and `Brunt_mag_2017.gdb` 354): 0 wherever the free list holds every orphan; 26,966 and 26 in the two files whose free list is full, equal to the pages of the orphans left out. Matches the vendor's name `DB_INFO_LOST_SIZE`. (A first test compared it with *all* orphaned pages, including listed ones, and wrongly ruled it out.) |
-| 120 | int32 | `comp_level` — compression mode: `0`=`DB_COMP_NONE`, `1`=`DB_COMP_SPEED`, `2`=`DB_COMP_SIZE` | **[CONFIRMED]** | All three values directly observed in real files; see §7 for what each actually means on disk (and its real, honestly-documented exceptions). |
+| 120 | int32 | `comp_level` — compression mode: `0`=`DB_COMP_NONE`, `1`=`DB_COMP_SPEED`, `2`=`DB_COMP_SIZE` | **[CONFIRMED]** | All three values directly observed in real files. A fourth, `3`, is declared by two Saskatchewan `EMFlow*` databases (2,048-byte pages) and its meaning is **[UNKNOWN]**; see §7 for what each actually means on disk (and its real, honestly-documented exceptions). |
 | 84, 88, 92, 96 | int32 (each) | Capacities of the blob, line, channel and user symbol tables, **in the vendor's `DB_SYMB_*` order** (`BLOB=0, LINE=1, CHAN=2, USER=3`) | **[CONFIRMED]** | 92 == `chans_max`, 96 == `users_max`, 88 == `lines_max`, 84 == `blobs_max` in 23 of 23 files. |
 | 72, 76, 80, 64 | int32 (each) | Running totals of those capacities: blobs, + lines, + channels, + users (= **total symbol slots**) | **[CONFIRMED]** | Exact cumulative sums in 23 of 23 files. |
 | 44, 48, 52, 56, 60 | int32 (each) | Partition of the `blob_index` space (§6.1) **and of the blob directory (§2.2)**: 48 = `lines_max × chans_max` (first index past the (line, channel) data blobs); 52 = 48 + `blobs_max`; 56 = 52 + `users_max`; 60 = 56; 44 = 60 + `cache` (the total number of directory slots) | **[CONFIRMED]** arithmetic and directory slot count | Exact in 23 of 23 files. It explains why administrative/registry blobs are addressed at `blob_index = lines_max × chans_max + slot`: one slot per blob symbol. |
@@ -933,8 +933,7 @@ actually compressed with it.
 byte boundary is [UNKNOWN].** In files that contain compressed blobs, the
 data's size decides: at the 1,024-byte page size no compressed blob holds
 less than 1,004 bytes (decompressed, §7.4 `+24`) and no plain blob more
-than 1,000, over 86 files, freed blobs included. The one 2,048-byte-page
-file and the one 32,768-byte-page file agree. The same holds for `DB_COMP_SPEED` and `DB_COMP_SIZE`. A plain
+than 1,000, over 86 files, freed blobs included. The files at the 2,048, 16,384 and 32,768 page sizes agree. The same holds for `DB_COMP_SPEED` and `DB_COMP_SIZE`. A plain
 blob just under the boundary does not fit in one page with its 48-byte
 header (1,048 bytes), so the rule is not "fits in one page". It is a size
 rule, not a space-saving one: 32 of the 50 compressed blobs in `oruzgan`
@@ -944,14 +943,17 @@ or one more. The cutoff on a blob's data size is bracketed, not pinned:
 | Page size | Largest plain | Smallest compressed | Cutoff lies in |
 |---|---|---|---|
 | 1,024 | 1,000 (page - 24) | 1,004 (page - 20) | page - 24 .. page - 21 |
-| 2,048 | 1,878 (page - 170) | 2,152 (page + 104) | page - 170 .. page + 103 |
+| 2,048 | 1,944 (page - 104) | 2,064 (page + 16) | page - 104 .. page + 15 |
+| 16,384 | 16,256 (page - 128) | 16,632 (page + 248) | page - 128 .. page + 247 |
 | 32,768 | 31,664 (page - 1,104) | 32,788 (page + 20) | page - 1,104 .. page + 19 |
 
 If the rule is the page size plus a fixed offset, the files must agree, so
-the offset is between -24 and -21 bytes (the 2,048 file fits: that predicts
-2,024 to 2,027, inside its bracket, as does 97.7% to 98%, 2,001 to 2,007, but
-its bracket is too wide to tell them apart). If it is a fraction of the page, it
-is between 97.7% and 98%. (Provenance notes §6.5g.)
+the offset is between -24 and -21 bytes, and it fits all four brackets above
+(it predicts 2,024 to 2,027, 16,360 to 16,363 and 32,744 to 32,747). A fixed
+fraction of the page does not: the 1,024 page gives 97.7% to 98%, but a
+16,256-byte plain blob is 99.2% of its page. A 4,096-byte-page file
+(`FDL.sgy`) has only compressed blobs, the smallest 72,004 bytes, so that page
+size has no bracket. (Provenance notes §6.5g.)
 
 This also accounts for 10 of the files that "declare compression but
 contain none": `1210_*`, `1211_*`, `FALLON_GRAV_BASE` and `Darainoor_Nx`
@@ -970,7 +972,7 @@ class 202 must carry the magic, or the reader warns and returns no values
 rather than reading compressed bytes as plain data. Any other class keeps
 the probe. The chunk subtype (1 `DB_COMP_SPEED`, 2 `DB_COMP_SIZE`, at `+64`)
 is what picks the codec, and it equals the file's `comp_level` on all
-27,932 compressed blobs; the reader warns if they ever differ. A `DB_COMP_SIZE` blob's zlib stream is also checked
+27,932 compressed blobs of the first corpus; the reader warns, once per file, if they ever differ (two Saskatchewan files declare `comp_level` 3 with every compressed blob at subtype 2, decoded by the subtype). A `DB_COMP_SIZE` blob's zlib stream is a level-1 stream (header `78 01`), byte-identical to stock `zlib` level 1 on 362 of 362 blobs in seven files **[CONFIRMED]** (the two `comp_level` 3 files begin `78 9c` and are not reproduced by stock zlib, **[UNKNOWN]**). It is also checked
 against the `+24` total (§7.4), which it equals on every Size blob seen.
 
 ---

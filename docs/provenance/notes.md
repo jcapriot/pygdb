@@ -2115,9 +2115,12 @@ public files (issue #11) and then read here.
 - Richard's byte dump of the Quebec payload (his comment on issue 11) is
   identical to ours with the ids zeroed, 267 bytes of 267, before any file was
   downloaded.
-- Not covered by the Saskatchewan scan: the 1,092 files over 4 MB (140 GB);
-  see the follow-up scan in the log. Richard counts 6 files in Saskatchewan and
-  names two.
+- The 1,092 Saskatchewan files over 4 MB (session 27, header and administrative
+  blobs only; 1,078 read): 1,037 have the empty list, one the 267-byte form
+  (`blacklake_south.gdb`, 4.4 MB, with five IP array keys, so another DC/IP
+  file), and for 40 no extension object was read. Richard counts 6 populated
+  files in Saskatchewan and names two. **[CONFIRMED]** for the counts, the
+  survey-type link stays [UNKNOWN] as above.
 
 ### 6.4 Actual channel data — [CONFIRMED] column-major layout, [UNKNOWN] indexing
 
@@ -2801,7 +2804,8 @@ other-agency files of session 26 and the Quebec files of session 27 included):
 | Page size | Largest plain | Smallest compressed | Cutoff lies in |
 |---|---|---|---|
 | 1,024 | 1,000 (page - 24) | 1,004 (page - 20) | page - 24 .. page - 21 |
-| 2,048 | 1,878 (page - 170) | 2,152 (page + 104) | page - 170 .. page + 103 |
+| 2,048 | 1,944 (page - 104) | 2,064 (page + 16) | page - 104 .. page + 15 |
+| 16,384 | 16,256 (page - 128) | 16,632 (page + 248) | page - 128 .. page + 247 |
 | 32,768 | 31,664 (page - 1,104) | 32,788 (page + 20) | page - 1,104 .. page + 19 |
 
 The 1,000-byte plain blobs are in `DB_1072_N_rad`, `DB_Rad_1076` and
@@ -2816,6 +2820,59 @@ data blobs) predicts a cutoff of 2,024 to 2,027 under that rule and 2,001 to
 2,007 as a fraction of the page, both inside its bracket, which is too wide to
 separate them. At the 1,024 page the 31 Quebec IP files add compressed blobs
 (smallest 1,013, in `GM75247_2025_L2200E`) but none between 1,001 and 1,003.
+
+The 2,048 row is `GM75253_Mag_OML_BL6` (1,878 / 2,152) combined with the four
+Saskatchewan `EMFlow*` files of session 27 (1,944 plain in `EMFlowZ_Miller` and
+`EMFlowBZ_Miller`, 2,064 compressed in the same two, read locally over every
+blob). The 16,384 row is the five 16,384-byte files, read locally the same way
+(the four `GL130063_Canexplor_*` hold 3,846 plain and 2,302 compressed blobs, `P22061_VLF_TwinLakes` 3,230 and 220, counting freed ones): largest plain 16,256 in
+`Brabant` (the others 15,768, 15,624, 14,616 and 12,520), smallest compressed
+16,632 in `Larocque` (the others 16,664, 17,104, 18,788, 19,516). No blob in
+any of the ten files is on the wrong side. 4,096 (`FDL.sgy.gdb`, level 2)
+holds 92 compressed blobs and no plain one, the smallest 72,004 bytes, so it
+gives no bracket, only the lower bound `0 .. 72,004`.
+
+What this does to the two candidate rules. The fixed offset of -24 to -21
+still fits every row (2,024 to 2,027, 16,360 to 16,363 and 32,744 to 32,747
+predicted, all inside). The fraction of the page (97.7% to 98%, from the 1,024
+page) is **ruled out**: it predicts 16,008 to 16,056 at 16,384, and a
+16,256-byte plain blob in `Brabant` is 99.2% of its page. (**[LIKELY]** for
+the fixed offset, not [CONFIRMED]: it is the one simple rule left, and the
+brackets at 2,048 and above are wide.)
+
+**`comp_level` 3 -- [UNKNOWN].** `EMFlowZ_Miller` and `EMFlowBZ_Miller` (2,048
+page, 1,273 compressed and 38 plain live data blobs each) declare level 3 in
+header word 120, a value the vendor list (`DB_COMP_NONE`, `DB_COMP_SPEED`,
+`DB_COMP_SIZE`) does not have. The two other `EMFlow*` files declare 1. All
+2,546 compressed blobs in the two level-3 files carry the `DB_COMP_SIZE` chunk
+subtype (2, at blob `+64`), and the other two files' 1,456 carry 1, so level 3
+looks like a variant of the size codec: **[LIKELY]**, from one pair of near-identical files.
+**Which zlib setting wrote them (session 27).** Re-compressing each stored
+stream's decompressed bytes with stock zlib 1.2.13 (Python's `zlib`) and
+comparing byte for byte: in the seven `comp_level` 2 files (`AG106386_Northern
+Georgetown_Conductivity`, `DB_1152`, `DB_272`, `DB_852`, `Kalay_nk`, `Kalay_pk`,
+`oruzgan`; their streams all begin `78 01`), `zlib` level 1 reproduces the
+stored bytes exactly on 362 of 362 blobs, so the Size codec is **[CONFIRMED]**
+to be a plain level-1 zlib stream, with no other level matching. The level-3 files
+differ: the streams begin `78 9c` (the zlib header's hint for the default level,
+6), and in `EMFlowZ_Miller` stock zlib level 6 reproduces 12 of 80 blobs exactly
+(any other level, memory level 1 to 9 and strategy 0 to 4 reproduce none that
+level 6 does not). The other 68 differ from the third byte on, in both
+directions (stored 1,566 against 1,553 from level 6, but 1,842 against 1,844),
+and a 78 9c header with a different match is what a different deflate
+implementation would give. **[GUESS]** the level-3 files were written by a
+different zlib build, at its default level. **[UNKNOWN]** which. The
+decompressed bytes are not affected.
+
+The reader decodes them by the chunk subtype, and they decode to sensible
+values: in `EMFlowZ_Miller` 57 lines, with `Line` equal to the line on every
+line, `FID` strictly increasing on every line, easting and northing moving 28.3
+m between fiducials (99% under 31.8 m, largest 33.2 m), elevation 330 to 432 m,
+and, over the first 20 lines, 10.7 million values read, 12% of them dummy. The paired `EMFlowBZ_Miller`
+has the same 23 channels and 57 lines, but different values in 200 of 460
+channel-line pairs checked (a different product, as the name says). The reader warned once per blob
+(1,273 warnings per file) because the subtype disagrees with the level; it now
+warns once per file.
 
 Only two of 152 distinct sample files have a page size other than 1,024 (32,768,
 `AG106386_Northern Georgetown_Conductivity.gdb`, and 2,048,

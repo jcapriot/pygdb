@@ -12,6 +12,8 @@ from there.
 
 ### Fixed
 
+- A file whose chunk subtype disagrees with its `comp_level` now warns once per file,
+  not once for every blob (1,273 warnings in each of two real databases).
 - A leftover, freed `SUPER` record ahead of the real superuser record no longer
   wins the channel-table search. One public database returned no channels, and
   its line table was located 24 slots early.

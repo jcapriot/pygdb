@@ -762,8 +762,8 @@ def test_blob_inside_the_cutoff_gap_is_noticed(tmp_path):
 def test_cutoff_with_an_unlisted_page_size_is_noticed(tmp_path):
     path = _write(tmp_path)
     blobs = [_sized(202, 1008, 1), _sized(200, 8, 2)]
-    (finding,) = unseen._find_cutoff(path, blobs, 4096)
-    assert "page size 4096 has no cutoff bracket yet" in finding.evidence
+    (finding,) = unseen._find_cutoff(path, blobs, 8192)
+    assert "page size 8192 has no cutoff bracket yet" in finding.evidence
 
 
 def test_cutoff_notice_reaches_the_reader(tmp_path):

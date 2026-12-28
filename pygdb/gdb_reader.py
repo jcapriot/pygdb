@@ -2190,6 +2190,11 @@ def _read_writable(f: BinaryIO, n: int) -> bytearray:
     return buf
 
 
+# (path, chunk subtype, comp_level) triples already warned about, so a file whose
+# every blob disagrees warns once, not once per blob.
+_SUBTYPE_MISMATCH_WARNED: set[tuple[str, int, int]] = set()
+
+
 def read_blob_values(
     path: str,
     blob: BlobHeader,
@@ -2440,14 +2445,20 @@ def read_blob_values(
         )
         return np.array([])
     subtype = struct.unpack_from("<i", raw_span, 8)[0]
-    if subtype in (_lzrw1.DB_COMP_SPEED, _lzrw1.DB_COMP_SIZE) and subtype != comp_level:
+    if (
+        subtype in (_lzrw1.DB_COMP_SPEED, _lzrw1.DB_COMP_SIZE)
+        and subtype != comp_level
+        and (path, subtype, comp_level) not in _SUBTYPE_MISMATCH_WARNED
+    ):
         # The chunk's own subtype is what decodes it (the file's comp_level
-        # agrees with it on every compressed blob in the corpus); say so if
-        # they ever differ.
+        # agrees with it on every compressed blob in the corpus except the
+        # two comp_level 3 files); say so once per file if they differ.
+        _SUBTYPE_MISMATCH_WARNED.add((path, subtype, comp_level))
         _warn(
             f"blob_index={blob.blob_index}: the chunk subtype ({subtype}) "
             f"disagrees with the file's comp_level ({comp_level}); decoding by "
-            f"the chunk subtype. If this is a real file, please report it at "
+            f"the chunk subtype (said once per file, not for every blob). If "
+            f"this is a real file, please report it at "
             f"https://github.com/jcapriot/pygdb/issues"
         )
     if subtype == _lzrw1.DB_COMP_SIZE:
