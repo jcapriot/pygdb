@@ -10,6 +10,8 @@ from there.
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-28
+
 ### Fixed
 
 - A file whose chunk subtype disagrees with its `comp_level` now warns once per file,
@@ -310,6 +312,7 @@ from there.
   released during native decoding where that is safe.
 - The package version is now read from `rust/Cargo.toml`.
 
+[0.5.1]: https://github.com/jcapriot/pygdb/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/jcapriot/pygdb/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/jcapriot/pygdb/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/jcapriot/pygdb/compare/v0.2.1...v0.3.0
