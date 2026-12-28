@@ -599,7 +599,7 @@ class GDB:
                 if not self._lines_exact:
                     self._calibrate_line_indices()
                 self._select_live_blobs(copies, by_offset)
-            unseen.check_blobs(self.path, self._blob_index.values())
+            unseen.check_blobs(self.path, self._blob_index.values(), self.page_size)
         return self._blob_index
 
     def _select_live_blobs(

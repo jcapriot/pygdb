@@ -1406,6 +1406,15 @@ four IPJ objects:
 | `*GRS 1980 / *bas_polar` | 14 | same | -- |
 | `WGS 84 / *Weddel_lamb` | 3 | `-82, -78, -80, -81, -, 26501, 1977093, -` | -- |
 
+- **A third Lambert object (session 27)**, in the Quebec SIGEOM database
+  `GM75253_Mag_OML_BL6.gdb` (downloaded after Richard's report): `NAD83 / Quebec
+  Lambert`, method 3, slots `60, 46, 44, -68.5, -, 0, 0, -`, which is the
+  published definition of EPSG:32198 (parallels 60 and 46 N, origin 44 N, central
+  meridian 68.5 W, no false easting or northing). It fits the slot order above
+  with no change. Richard reports the same for `RGF93 / Lambert 93` in two French
+  BRGM files (parallels 49 and 44, origin 46.5, meridian 3, easting 700,000,
+  northing 6,600,000); those files are not downloaded (540 MB compressed), so
+  that one is his reading.
 - **Polar Stereographic** fills the same slots as Transverse Mercator,
   in text order. The BAS catalogue record states "Polar Stereographic
   coordinate (m). Standard parallel -71", which names slot 0.
@@ -1997,6 +2006,17 @@ it. `DB_500.gdb` from the same batch follows the rule exactly (1,627 = 1,627
 with a full free list) despite 10,866 further non-blob pages, so word 116
 does not count all dead space.
 
+Two Quebec SIGEOM databases (session 27) are the reverse case: word 116 is 0
+but blobs sit unreferenced. `GM75247_2024_L-0.gdb` has 208 blobs (755 pages)
+and `GM75247_2025_L2200E.gdb` 355 (2,170 pages) that no data or registry slot
+and no free-list entry names, with a free list that has room. All of them lie
+after the last live blob, none shares a blob index with a live blob, and their
+indexes fall in 11 and 18 line slots (the one-line file's own line is a single slot). The other 29 `GM75247_*` files follow the rule exactly (0 = 0), and so
+does `GM75253_Mag_OML_BL6.gdb` (126 = 126). **[LIKELY]** these are the data of
+other lines left over from a larger source database when a one-line file was
+cut from it, and word 116 does not count them. **[UNKNOWN]** why only 2 of 31
+carry them.
+
 ### 6.3i A database with no `__dbreg` -- [CONFIRMED]
 
 GSQ `DB_Rad_104146.gdb` (50 channels, 3,000 line slots, 24 channels, 2,564
@@ -2005,6 +2025,12 @@ Extension Objects`, 24 `__<n>` channel registries, `ATLAS.GDB.LASTACCESSED`
 and two `GRIDGEN_BLOB_*` entries. The bytes `__dbreg`, `IPJ\0` and `_PJ_`
 do not occur in the file, although it has `easting_gda2020` and
 `northing_gda2020` channels. A database registry is therefore optional.
+
+The 31 Quebec SIGEOM IP databases `GM75247_*` (session 27) are 31 more: 25
+blob symbols each (`Line Selection`, `Display List`, `Database Extension
+Objects` and 22 `__<n>` registries, `__1301` and `__2300` to `__2320`), no
+`__dbreg`, and no IPJ object. `GM75253_Mag_OML_BL6.gdb`, from the same agency,
+has both. **[CONFIRMED]** on 31 of 31.
 
 GSQ `DB_Mag_104146.gdb` (5.2 GB, the largest file read so far) is a further
 case of whole channels freed (section 6.1c): 12,429 (line, channel) blobs in
@@ -2058,6 +2084,43 @@ public files (issue #11) and then read here.
   `geolib.dll:@hExtCreatS_LFDBEXT@20`, then an object of class `LFDBEXT`.
   The two payloads differ in 16 bytes, four 4-byte ids (payload offsets 8,
   40, 126 and 158), equal in pairs inside a file.
+- **A second form, 267 bytes -- [CONFIRMED]** layout, meaning [UNKNOWN]. A scan of
+  the 1,111 Saskatchewan `.gdb` files of 4 MB or less (Richard's GeoDS catalog)
+  found the list populated in 5 files, 4 distinct: the two Wollaston North
+  grids (194 bytes), and `Riou Lake Pole-pole1` (two byte-identical copies in
+  two folders of 74O01-0044) and `munroe_Resistivity` (74O02-0039) at 267
+  bytes. The 267-byte form is the same two members (container `EXT`, member
+  `LFDBEXT`, then `LDEX`) with the factory named by its full C++ decorated
+  name, `geolib.dll:?hExtCreatS_LFDBEXT@@YAPAUh_LFDBEXT@@PAUh_bf@@PAXPAUEXT_FUNCS@@PAPAUEXT_SERIAL_FUNCS@@PAP6AX1@Z@Z`
+  (string length 107 instead of 34), so every later offset moves by 73. The
+  two files are identical apart from the ids (payload offsets 8, 40, 199 and
+  231), which again repeat in pairs (container and member).
+- **What goes with it -- [LIKELY] a correlation with DC/IP surveys, [GUESS] a
+  cause.** In the Saskatchewan scan all five files are DC resistivity / IP
+  surveys with the wide `IP` array channel and its registry keys (`NWINDOWS`,
+  `DELAY`, `DOMAIN`, `IPT0..`, `PLABEL`). Of the 1,045 files that opened, 27
+  have those keys: 5 have the populated list, 21 the empty one, 1 no extension
+  object, and none of the other 1,018 has the populated list. The 21 empty ones
+  carry the same channel names (`Vp`, `Type`, `IP`, `IP_Avg`, `MF`, `ResCalc`,
+  ...), so the channels do not decide it.
+- **Quebec SIGEOM, `GM75247` (Richard's report; downloaded by range request
+  from `GM75247ADN001.zip`) -- [CONFIRMED].** All 31 `.gdb` members (11 from
+  2024, 20 from 2025, 1.7 to 4.1 MB, one line each, 21 channels) carry the
+  267-byte list with all four ids zero, and open with no notice. They have no
+  IP window keys, so the array keys are not what the list goes with. The
+  one other Quebec database, `GM75253_Mag_OML_BL6` (a magnetic survey),
+  has the empty list. So the ids can be zero (Saskatchewan: all different from
+  zero), and a populated list has so far only been seen in DC/IP databases.
+  What writes it is still [UNKNOWN].
+- Richard's byte dump of the Quebec payload (his comment on issue 11) is
+  identical to ours with the ids zeroed, 267 bytes of 267, before any file was
+  downloaded.
+- The 1,092 Saskatchewan files over 4 MB (session 27, header and administrative
+  blobs only; 1,078 read): 1,037 have the empty list, one the 267-byte form
+  (`blacklake_south.gdb`, 4.4 MB, with five IP array keys, so another DC/IP
+  file), and for 40 no extension object was read. Richard counts 6 populated
+  files in Saskatchewan and names two. **[CONFIRMED]** for the counts, the
+  survey-type link stays [UNKNOWN] as above.
 
 ### 6.4 Actual channel data — [CONFIRMED] column-major layout, [UNKNOWN] indexing
 
@@ -2735,12 +2798,14 @@ all, and 1 and 2 of them respectively take one page *more* than raw. If
 the writer compressed only when it helped, those would be stored plain.
 
 **The cutoff is bracketed, not pinned.** In bytes of data, relative to the
-page size, over 53 files with compressed blobs (the GSQ batch of session 25 and the
-other-agency files of session 26 included):
+page size, over 86 files with compressed blobs (the GSQ batch of session 25, the
+other-agency files of session 26 and the Quebec files of session 27 included):
 
 | Page size | Largest plain | Smallest compressed | Cutoff lies in |
 |---|---|---|---|
 | 1,024 | 1,000 (page - 24) | 1,004 (page - 20) | page - 24 .. page - 21 |
+| 2,048 | 1,944 (page - 104) | 2,064 (page + 16) | page - 104 .. page + 15 |
+| 16,384 | 16,256 (page - 128) | 16,632 (page + 248) | page - 128 .. page + 247 |
 | 32,768 | 31,664 (page - 1,104) | 32,788 (page + 20) | page - 1,104 .. page + 19 |
 
 The 1,000-byte plain blobs are in `DB_1072_N_rad`, `DB_Rad_1076` and
@@ -2749,11 +2814,70 @@ The 1,000-byte plain blobs are in `DB_1072_N_rad`, `DB_Rad_1076` and
 page size, live or freed, is on the wrong side. With the 48-byte plain
 header a 1,000-byte blob needs two pages, so the rule is not "fits in one
 page", as first written above (`page_size - 48` = 976 is now ruled out as
-the cutoff). A fixed offset of -24 to -21 bytes satisfies both page sizes.
+the cutoff). A fixed offset of -24 to -21 bytes satisfies all three page sizes. The 2,048
+file (`GM75253_Mag_OML_BL6`, comp_level 1, 4,104 compressed and 156 plain
+data blobs) predicts a cutoff of 2,024 to 2,027 under that rule and 2,001 to
+2,007 as a fraction of the page, both inside its bracket, which is too wide to
+separate them. At the 1,024 page the 31 Quebec IP files add compressed blobs
+(smallest 1,013, in `GM75247_2025_L2200E`) but none between 1,001 and 1,003.
 
-Only one of 107 distinct sample files has a page size other than 1,024 (32,768,
-`AG106386_Northern Georgetown_Conductivity.gdb`), so the 32,768 row rests on it
-alone. gxpy's published source states no compression size threshold. It gives
+The 2,048 row is `GM75253_Mag_OML_BL6` (1,878 / 2,152) combined with the four
+Saskatchewan `EMFlow*` files of session 27 (1,944 plain in `EMFlowZ_Miller` and
+`EMFlowBZ_Miller`, 2,064 compressed in the same two, read locally over every
+blob). The 16,384 row is the five 16,384-byte files, read locally the same way
+(the four `GL130063_Canexplor_*` hold 3,846 plain and 2,302 compressed blobs, `P22061_VLF_TwinLakes` 3,230 and 220, counting freed ones): largest plain 16,256 in
+`Brabant` (the others 15,768, 15,624, 14,616 and 12,520), smallest compressed
+16,632 in `Larocque` (the others 16,664, 17,104, 18,788, 19,516). No blob in
+any of the ten files is on the wrong side. 4,096 (`FDL.sgy.gdb`, level 2)
+holds 92 compressed blobs and no plain one, the smallest 72,004 bytes, so it
+gives no bracket, only the lower bound `0 .. 72,004`.
+
+What this does to the two candidate rules. The fixed offset of -24 to -21
+still fits every row (2,024 to 2,027, 16,360 to 16,363 and 32,744 to 32,747
+predicted, all inside). The fraction of the page (97.7% to 98%, from the 1,024
+page) is **ruled out**: it predicts 16,008 to 16,056 at 16,384, and a
+16,256-byte plain blob in `Brabant` is 99.2% of its page. (**[LIKELY]** for
+the fixed offset, not [CONFIRMED]: it is the one simple rule left, and the
+brackets at 2,048 and above are wide.)
+
+**`comp_level` 3 -- [UNKNOWN].** `EMFlowZ_Miller` and `EMFlowBZ_Miller` (2,048
+page, 1,273 compressed and 38 plain live data blobs each) declare level 3 in
+header word 120, a value the vendor list (`DB_COMP_NONE`, `DB_COMP_SPEED`,
+`DB_COMP_SIZE`) does not have. The two other `EMFlow*` files declare 1. All
+2,546 compressed blobs in the two level-3 files carry the `DB_COMP_SIZE` chunk
+subtype (2, at blob `+64`), and the other two files' 1,456 carry 1, so level 3
+looks like a variant of the size codec: **[LIKELY]**, from one pair of near-identical files.
+**Which zlib setting wrote them (session 27).** Re-compressing each stored
+stream's decompressed bytes with stock zlib 1.2.13 (Python's `zlib`) and
+comparing byte for byte: in the seven `comp_level` 2 files (`AG106386_Northern
+Georgetown_Conductivity`, `DB_1152`, `DB_272`, `DB_852`, `Kalay_nk`, `Kalay_pk`,
+`oruzgan`; their streams all begin `78 01`), `zlib` level 1 reproduces the
+stored bytes exactly on 362 of 362 blobs, so the Size codec is **[CONFIRMED]**
+to be a plain level-1 zlib stream, with no other level matching. The level-3 files
+differ: the streams begin `78 9c` (the zlib header's hint for the default level,
+6), and in `EMFlowZ_Miller` stock zlib level 6 reproduces 12 of 80 blobs exactly
+(any other level, memory level 1 to 9 and strategy 0 to 4 reproduce none that
+level 6 does not). The other 68 differ from the third byte on, in both
+directions (stored 1,566 against 1,553 from level 6, but 1,842 against 1,844),
+and a 78 9c header with a different match is what a different deflate
+implementation would give. **[GUESS]** the level-3 files were written by a
+different zlib build, at its default level. **[UNKNOWN]** which. The
+decompressed bytes are not affected.
+
+The reader decodes them by the chunk subtype, and they decode to sensible
+values: in `EMFlowZ_Miller` 57 lines, with `Line` equal to the line on every
+line, `FID` strictly increasing on every line, easting and northing moving 28.3
+m between fiducials (99% under 31.8 m, largest 33.2 m), elevation 330 to 432 m,
+and, over the first 20 lines, 10.7 million values read, 12% of them dummy. The paired `EMFlowBZ_Miller`
+has the same 23 channels and 57 lines, but different values in 200 of 460
+channel-line pairs checked (a different product, as the name says). The reader warned once per blob
+(1,273 warnings per file) because the subtype disagrees with the level; it now
+warns once per file.
+
+Only two of 152 distinct sample files have a page size other than 1,024 (32,768,
+`AG106386_Northern Georgetown_Conductivity.gdb`, and 2,048,
+`GM75253_Mag_OML_BL6.gdb`), so each of those rows rests on one file. 2,048 is
+inside the range gxpy gives; 32,768 is not. gxpy's published source states no compression size threshold. It gives
 the page size as a power of 2 from 64 to 4,096 (`Geosoft_gdb.new`,
 `GXDB.create_comp`), which that file exceeds -- [CONFIRMED] as to what the
 source says; why the file differs is [UNKNOWN].
