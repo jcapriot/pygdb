@@ -4831,3 +4831,12 @@ witnesses (notes §15--16, spec §15--16).
   `pygdb/__init__.py`, with synthetic unit tests in
   `tests/test_surface_and_map_reader.py` (`298 passed, 62 skipped`, `ruff`
   clean).
+
+## Session 30 -- locating the public deliveries behind Sessions 28 and 29 (2026-12-29)
+
+The two sessions above name the surveys and files they used but not where to get them. We found the portal URL for each delivery, downloaded the zips (all but `GM70180`) and listed their contents. Every byte count equals the server's `Content-Length`. The URLs, sizes and entry counts are in notes §14 and §15--16.
+
+- All seven zips we opened are public downloads (no sign-in). `GM70180` is a 264,285,402-byte zip in a public directory listing, not downloaded or opened here.
+- The Quebec server stalled on a plain `GET` of `GM70792ADN001.zip` (even an open-ended range), but served bounded `206` ranges, so that file was fetched in 8 MiB ranges. This matches the "HTTP 206 range requests" in Session 28.
+- The zips hold more voxel, surface and `.map` files than the sessions cite (for example `013K0374` has 4 `.geosoft_surface` files on its own). Which entries the derivations used is not recorded.
+- Nothing about the format itself was derived or changed in this session.

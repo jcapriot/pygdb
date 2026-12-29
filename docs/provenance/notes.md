@@ -5670,6 +5670,20 @@ files (paired with all 4 `.geosoft_voxel` source models), 3 `.geosoft_3dv`
 views, and 1 Oasis montaj `.map` (`1558M_Ground Mag_N83.map`, paired with
 `1558M_Ground Mag.grd`).
 
+**Where the deliveries are.** Each is a single zip on the Newfoundland &
+Labrador GeoFiles portal, downloaded in full on 2026-12-29 (each byte count
+equals the server's `Content-Length`). The counts are zip entries by extension,
+so a file stored in two folders of the same zip counts twice. The zips hold
+more files than the 8 cited above: which of them the derivation used is not
+recorded here.
+
+| Delivery | URL | Bytes | Entries |
+|---|---|---|---|
+| `013K0365` | `https://gis.geosurv.gov.nl.ca/geofilezip/LAB/013K/013K0365.zip` | 21,232,026 | 1 `.geosoft_surface`, 1 `.geosoft_voxel` |
+| `013K0374` | `https://gis.geosurv.gov.nl.ca/geofilezip/LAB/013K/013K0374.zip` | 243,166,217 | 4 `.geosoft_surface`, 4 `.geosoft_voxel`, 4 `.geosoft_3dv` |
+| `013K0376` | `https://gis.geosurv.gov.nl.ca/geofilezip/LAB/013K/013K0376.zip` | 186,697,965 | 4 `.geosoft_surface`, 8 `.geosoft_voxel`, 4 `.geosoft_3dv` |
+| `014E0232` | `https://gis.geosurv.gov.nl.ca/geofilezip/LAB/014E/014E0232.zip` | 297,705,331 | 4 `.geosoft_surface`, 4 `.geosoft_voxel`, 4 `.geosoft_3dv`, 9 `.map` (including `1558M_Ground Mag_N83.map` and `1558M_Ground Mag.grd`) |
+
 1. **`.geosoft_surface` (`pygdb/surface_reader.py`) — [CONFIRMED]:**
    - OLE2 container (`info` = `GEOSURFACEFILE`, `ipj` = `IPJ`, `surfaces/{guid~1}/{properties,geometry}`).
    - `GEOPROPS` typed key-value table (`1=i32, 5=f64, 6=GUID, 7=UTF-8 string, 9=(A,B,G,R)` color) recovers `Name`, `Type`, `SourceName`, `SecondarySourceMeasure` (isosurface threshold), `DefaultColour`, and `DefaultTransparency` with `0 B` remainder across all 16 shells.
