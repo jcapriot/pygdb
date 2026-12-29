@@ -48,6 +48,14 @@ from .registry import (
     find_projection_parameters,
 )
 from .unseen import GDBUnseenFeatureWarning, unseen_feature_report
+from .voxel_reader import (
+    VoxelData,
+    VoxelHeader,
+    VoxelParseWarning,
+    VoxelStats,
+    read_voxel,
+    read_voxel_header,
+)
 
 __all__ = [
     "GDB",
@@ -64,6 +72,10 @@ __all__ = [
     "LZRW1DecodeError",
     "LineRecord",
     "ProjectionParameters",
+    "VoxelData",
+    "VoxelHeader",
+    "VoxelParseWarning",
+    "VoxelStats",
     "check_magic",
     "exact_line_table_start",
     "find_blob",
@@ -83,6 +95,8 @@ __all__ = [
     "read_channels",
     "read_grd",
     "read_lines",
+    "read_voxel",
+    "read_voxel_header",
     "unseen_feature_report",
 ]
 
