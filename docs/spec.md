@@ -238,18 +238,19 @@ Evidence, on all 22 corpus files and the supplied file:
   independently (8 against spreadsheet exports, 5 by other means) agree with
   the directory.
 - **A zero slot means the blob is not listed as live -- [LIKELY] that it was
-  freed.** The file's own bookkeeping does count it as freed: every chain
-  blob that no data or registry slot references is either on the free list
-  below or counted in header word 116, in all 31 files and in seven more.
-  That includes `SAMAGEM_CDI`'s two whole channels, `afgrav.gdb`'s 13
-  single-line channels and the supplied file's six. Whether the data was
-  really discarded is not settled: in one of the seven, three channels with
-  unlisted blobs hold complete, correct values (they equal the file's own
-  coordinate channels cell for cell), so an unlisted blob is not necessarily
-  stale. In 18 of 19 files that have unlisted blobs, every channel with an
-  unlisted blob is also missing from the file's `Display List` (§9, 86 of 91
-  channels over all 19), which suggests those channels are hidden ones
-  (**[LIKELY]**, `provenance/notes.md` §6.3k). The converse does not hold.
+  freed.** The file itself counts every such blob as lost: each chain blob
+  that no data or registry slot references is either on the free list below or
+  counted in header word 116, in all 38 files checked (the 31 above plus seven
+  more). Whole channels can sit behind zero slots (two in `SAMAGEM_CDI`, 13
+  single-line channels in `afgrav.gdb`, six blobs in the supplied file).
+  "Freed" need not mean discarded, though. In one of the seven newer files,
+  three channels behind zero slots hold complete, correct values: they equal
+  the file's own coordinate channels cell for cell.
+- **Channels with unlisted blobs are nearly always outside the `Display List`
+  (§9) -- [LIKELY]** that they are hidden channels. In 18 of the 19 files that
+  have unlisted blobs, every such channel is missing from the list (86 of 91
+  channels over all 19; `provenance/notes.md` §6.3k). The reverse does not
+  hold: many channels outside the list have all their blobs listed.
 - **The `cache` slots are a free list -- [CONFIRMED] identity, [LIKELY]
   purpose.** Entries have the same form, with flag `0x8` or `0xC`. Within
   one file's free list the flag is nearly always uniform. An empty slot is
