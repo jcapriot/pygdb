@@ -985,6 +985,35 @@ def test_chunk_subtype_disagreeing_with_comp_level_warns_but_decodes(tmp_path):
     npt.assert_array_equal(values, [1.5, 2.5, 3.5])
 
 
+def test_chunk_subtype_disagreement_warns_once_per_file(tmp_path):
+    """The two real `comp_level` 3 files (`EMFlow*_Miller`) carry 1,273
+    DB_COMP_SIZE blobs each, and used to warn for every one."""
+    from pygdb.gdb_reader import ChannelRecord
+
+    blob_bytes = helpers.pack_size_compressed_blob(0, [1.5, 2.5, 3.5], 5, page_size=128)
+    channel = ChannelRecord(
+        index=0, offset=0, name="x", dtype_code=5, format_code=0, raw=b""
+    )
+
+    def read_twice(path):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            for _ in (1, 2):
+                read_blob_values(
+                    path,
+                    _size_blob_header(202, 3),
+                    channel,
+                    comp_level=3,
+                    page_size=128,
+                )
+        return [w for w in caught if "disagrees" in str(w.message)]
+
+    first = _write(tmp_path, "level3_a.gdb", blob_bytes)
+    second = _write(tmp_path, "level3_b.gdb", blob_bytes)
+    assert len(read_twice(first)) == 1
+    assert len(read_twice(second)) == 1  # another file warns again
+
+
 def test_read_blob_values_administrative_blob_negative_row_count_warns(tmp_path):
     from pygdb.gdb_reader import ChannelRecord
 
