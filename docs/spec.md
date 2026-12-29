@@ -1749,7 +1749,7 @@ See §16 below for the full clean-room specification of `.map` and `.geosoft_3dv
 
 ## 15. Sibling 3D surface format (`.geosoft_surface`)
 
-**[CONFIRMED]** end-to-end across **4 real public files** (**16 surface shells, 375,977 vertices, 728,212 triangles**, Newfoundland & Labrador GeoFiles `013K0365`, `013K0374`, `013K0376`, `014E0232`), with **0 B remainder** on every `GEOSURFACE` and `GEOPROPS` stream and direct cross-validation against all **4 paired `.geosoft_voxel` witnesses** (`1e-9`--`1e-6` trilinear median match to `SecondarySourceMeasure`; unit normals accurate to `3.33e-16`). See `provenance/notes.md` §15--16 and `provenance/log.md` Session 29.
+**[CONFIRMED]** end-to-end across **4 real public files** (**16 surface shells, 375,977 vertices, 728,212 triangles**, Newfoundland & Labrador GeoFiles `013K0365`, `013K0374`, `013K0376`, `014E0232`), with **0 B remainder** on every `GEOSURFACE` and `GEOPROPS` stream and direct cross-validation against all **4 paired `.geosoft_voxel` witnesses** (`1e-9`--`1e-6` trilinear median match to `SecondarySourceMeasure`; unit normals accurate to `3.33e-16` except 3 vertices whose stored normal has zero length). See `provenance/notes.md` §15--16 and `provenance/log.md` Session 29.
 
 ### 15.1 OLE2 container & storage layout — **[CONFIRMED]**
 
