@@ -5585,6 +5585,21 @@ archives:
   `DH_IRF1-density contrast model` + paired UBC-GIF `.msh`/`.mod`; `013K0376`
   Moran Lake 2023: `033875_033883M_MVI_MVI.geosoft_vectorvoxel`).
 
+**Where the deliveries are.** The five deliveries above are single zips on the
+two survey portals. Each zip below was downloaded in full on 2026-12-29 and its
+byte count equals the server's `Content-Length`, except `GM70180`, whose
+`Content-Length` was read but which has not been downloaded or opened here. The
+counts are zip entries by extension, so a file stored in two folders of the same
+zip counts twice (`013K0376`, and `Mesh.geosoft_voxel` in `GM70792`).
+
+| Delivery | URL | Bytes | Entries |
+|---|---|---|---|
+| `GM70180` | `https://gq.mines.gouv.qc.ca/documents/EXAMINE/GM70180/GM70180_1_CD1.ZIP` | 264,285,402 | not opened |
+| `GM70792` | `https://gq.mines.gouv.qc.ca/documents/EXAMINE/GM70792/GM70792ADN001.zip` | 242,839,759 | 35 `.geosoft_voxel`, 8 `.geosoft_vectorvoxel`, 1 `.geosoft_surface`, 2 `.geosoft_3dv` |
+| `012A1382` | `https://gis.geosurv.gov.nl.ca/geofilezip/NF/012A/012A1382.zip` | 72,826,575 | 4 `.geosoft_voxel` |
+| `012I0336` | `https://gis.geosurv.gov.nl.ca/geofilezip/NF/012I/012I0336.zip` | 433,069,930 | 5 `.geosoft_voxel` |
+| `013K0376` | `https://gis.geosurv.gov.nl.ca/geofilezip/LAB/013K/013K0376.zip` | 186,697,965 | 8 `.geosoft_voxel`, 2 `.geosoft_vectorvoxel`, 4 `.geosoft_surface`, 4 `.geosoft_3dv` |
+
 ### Key derivations & ground-truth cross-validation
 
 1. **Shared Geosoft primitives ([CONFIRMED]):**
