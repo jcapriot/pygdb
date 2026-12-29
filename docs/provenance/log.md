@@ -4673,15 +4673,102 @@ The registry does hold the array display settings (`PROFILE_*_WINDOW`,
 it documented before. `+92` = 4 is on 31 latitude and longitude channels.
 Dead end: `+86` as protection (three values) or as array base type.
 
-## Session 27 -- Sibling 3D voxel formats: `.geosoft_voxel` and `.geosoft_vectorvoxel` (2026-12-24)
+Asked whether the four other extension-list files could come from his private
+repository, I found it names only the two Wollaston grids (its Saskatchewan
+catalog has metadata but no scan results). So I probed the 1,111 Saskatchewan
+`.gdb` files of 4 MB or less myself, with the new range scanner's fetch
+function (1 GB, two workers, about 40 minutes, nothing kept but the facts
+about each file). The list is populated in 5 files, and a second form turned
+up: 267 bytes in `Riou Lake Pole-pole1` and `munroe_Resistivity`, the same
+objects with the factory named by its decorated C++ name (notes 6.3j). All five
+are DC/IP surveys, but 21 other IP files carry the empty list, so the survey
+type alone doesn't decide it. The reader now accepts both forms up to their
+ids. Not done: the 1,092 files over 4 MB.
 
-Reverse-engineered Geosoft's `.geosoft_voxel` (3D scalar) and
-`.geosoft_vectorvoxel` (3D vector) binary formats from scratch against 16
+## Session 27 -- the 267-byte extension list again, and a 2,048-byte page (2026-12-21)
+
+Richard's next comment on issue 11 had the 267-byte list too, in 8 Quebec SIGEOM
+IP databases. His byte dump matches our template exactly (ids zero), before any
+file was downloaded. I then fetched all 31 `.gdb` members of that ZIP
+(`GM75247ADN001.zip`) and the one in `GM75253ADN001.zip` by HTTP range request
+(8 MB and 38 MB, not the whole 245 MB and 33 MB archives). All 31 IP databases
+carry the 267-byte list with four zero ids, and no IP window keys, so the array
+keys are not what the list goes with (notes 6.3j). The magnetic database
+`Mag_OML_BL6` has the empty list, and is the first file with a **2,048-byte page**
+(compressed, 4,104 compressed blobs). Its bracket on the compression cutoff is
+1,878 plain to 2,152 compressed (notes 6.5g): consistent with both candidate
+rules, too wide to separate them. It also holds `NAD83 / Quebec Lambert` read
+from our own slots, matching EPSG:32198 (notes 6.2 projections). France BRGM
+(two Lambert 93 files, 540 MB compressed) not downloaded.
+
+Two corpus tests then failed on the Quebec files, which is a finding of its own
+(notes 6.3h, 6.3i). All 31 IP databases have no `__dbreg` and no IPJ object. And
+word 116 reads 0 in `GM75247_2024_L-0` and `GM75247_2025_L2200E` although 755 and
+2,170 pages of blobs follow the last live blob with no slot and no free-list
+entry. They share no blob index with a live blob and belong to other line slots,
+so I read them as leftovers of the larger database the one-line files were cut
+from. The other 29 files and `Mag_OML_BL6` follow the rule. Both tests now list
+these files as known cases.
+
+Then the scan of the 1,092 Saskatchewan files over 4 MB (the file header and
+administrative blobs only, two workers, nothing kept). 1,078 read fully, 14 did
+not (2 not `.gdb`, 2 HTTP 403, 5 timeouts or dropped connections, 5 whose
+pre-blob region was too large to fetch, over 32 MB). Of the 1,078:
+
+- 1,068 have 1,024-byte pages and 10 do not. 2,048: the four `EMFlow*` files
+  (`EMFlowB_subset`, `EMFlowdBdtrawfiltered_final_subset`, `EMFlowZ_Miller`,
+  `EMFlowBZ_Miller`). 16,384: five files (four `GL130063_Canexplor_*` and
+  `P22061_VLF_TwinLakes`). 4,096: `FDL.sgy.gdb`. Neither 4,096 nor 16,384 had
+  been seen before. 16,384 is beyond the 64 to 4,096 range gxpy gives, as
+  32,768 is.
+- `comp_level` (all 1,092 headers): 0 in 409, 1 in 366, 2 in 310, and 3 in
+  two (`EMFlowZ_Miller` and `EMFlowBZ_Miller`). Level 3 is not in the vendor
+  list we have (0 to 2), so its meaning is [UNKNOWN] (notes 6.5g).
+- Extension list: 80 bytes (empty) in 1,037, the 267-byte form in one
+  (`blacklake_south.gdb`, 4.4 MB, which also has five IP array keys), and no
+  extension object read in 40. The 267-byte list still goes only with
+  DC/IP-looking files (notes 6.3j).
+
+For the cutoff I read the blob headers of the live data blobs (one 56-byte range
+request each) in the four `EMFlow*` files and two of the five 16,384-byte files
+(`GL130063_Canexplor_McLennan_Final`, `GL130063_Canexplor_BorysLake_Finals`).
+In the 2,048-byte files the largest plain blob is 1,944 bytes and the smallest
+compressed one 2,064, which tightens that bracket from 1,878 to 2,152 (notes
+6.5g). The 16,384 files give a first bracket, 15,768 plain to 17,104
+compressed. The scan of the other four files was cut short and its results
+were lost to a scratch-folder cleanup, so I am downloading all ten files to
+read them locally .
+
+All ten files (about 671 MB) then came down (`GL130063_Canexplor_McLennan_Final` needed a resumed transfer) and were read locally with the reader.
+The 2,048 bracket stands at 1,944 plain to 2,064 compressed over every blob in
+them, with none on the wrong side. The five 16,384-byte files give 16,256 plain
+(`Brabant`) to 16,632 compressed (`Larocque`), and `FDL.sgy` (4,096) has 92
+compressed blobs and none plain (smallest 72,004). The fixed offset of -24 to -21
+fits every page size, and a fixed fraction of the page does not (notes 6.5g). The two `comp_level` 3 files hold only
+`DB_COMP_SIZE` chunks (2,546 blobs, subtype 2) and decode to logical values
+(positions 28.3 m apart, `FID` increasing, `Line` equal to the line on 57 of 57
+lines). The reader's warning that the chunk subtype disagrees with the level
+fired for each of those blobs, so it is now said once per file.
+
+I tried to name the zlib setting behind level 3 by re-compressing the
+decompressed bytes and comparing with the stored stream. As a control, the
+seven `comp_level` 2 files (362 blobs, all `78 01`) match `zlib` level 1 exactly,
+every one, which is new (notes 6.5g). The level-3 streams begin `78 9c`, and
+level 6 matches only 12 of 80 blobs of `EMFlowZ_Miller`, with the rest
+differing from the third byte on, so they were most likely made by a different
+deflate build. Also read gxpy's public source: it knows only the three
+compression constants (none, speed, size), with no zlib level setting.
+
+## Session 28 -- Sibling 3D voxel formats: `.geosoft_voxel` and `.geosoft_vectorvoxel` (2026-12-24)
+
+Worked out Geosoft's `.geosoft_voxel` (3D scalar) and
+`.geosoft_vectorvoxel` (3D vector) binary formats clean-room, from public
+data files alone, against 16
 real public files from Quebec (MERN EXAMINE `GM70180`, `GM70792`) and
 Newfoundland & Labrador (GeoFiles `012A1382`, `012I0336`, `013K0376`),
 spanning 2008--2023, using paired public UBC-GIF `.msh`/`.mod` models and
 paired scalar component voxels (`Susc_X`/`Susc_Y`/`Susc_Z`) as independent
-ground-truth witnesses (notes §10, spec §14).
+ground-truth witnesses (notes §14, spec §14).
 
 - **Framing & tile layout:** Confirmed both formats use the same 32-byte
   `0x0FF000FF` (`GROUP`) / `0x1EE100FF` (`CHUNK`) TLV container seen in
@@ -4716,13 +4803,13 @@ ground-truth witnesses (notes §10, spec §14).
   exported in `pygdb/__init__.py`, with synthetic unit tests in
   `tests/test_voxel_reader.py`.
 
-## Session 28 -- Sibling OLE2 formats: `.geosoft_surface`, `.map`, and `.geosoft_3dv` (2026-12-24)
+## Session 29 -- Sibling OLE2 formats: `.geosoft_surface`, `.map`, and `.geosoft_3dv` (2026-12-24)
 
 Extended clean-room coverage to Geosoft's OLE2 Compound Binary family
 (`.geosoft_surface` 3D meshes and `.map`/`.geosoft_3dv` 2D/3D map views)
 using 8 real public files from Newfoundland & Labrador GeoFiles (`013K0365`,
 `013K0374`, `013K0376`, `014E0232`) plus paired `.geosoft_voxel` and `.grd`
-witnesses (notes §11, spec §15--16).
+witnesses (notes §15--16, spec §15--16).
 
 - **`.geosoft_surface`:** Decoded `GEOSURFACEFILE`, `GEOPROPS` typed
   key-value metadata, `IPJ` CRS, and `GEOSURFACE` uncompressed 3D triangle
