@@ -1812,3 +1812,25 @@ Confirmed geometry & object opcodes:
 | `0x86` | `0x81` | `<9d` (72 B) | 3D local-to-world plane transform |
 | `0x58`/`0x61`/`0x63` | `0x82` | TLV `GROUP` (`AGG`, `VOXD`, `VOXSURF`) | Embedded grid/voxel/surface display object |
 | `0x66` | `0x82` | TLV `GROUP "VECTOR3D"` (`0xFFCC1A00 "3TCV"` + two `VV` `GS_FLOAT3D` arrays `positions`, `vectors`, + source path + `REG`) | 3D vector arrows (e.g. MVI magnetization vectors) |
+
+## 17. How the sibling formats relate to `.gdb`
+
+Which pieces are shared with the `.gdb` container and which are not, as of the
+2026-12-29 re-check against the full public files (71 voxel entries, 10 surface
+files, 101 map-family files). Ratings are for the comparison, not for the
+sections it points at.
+
+| Piece | Relation to `.gdb` | Rating |
+|---|---|---|
+| Voxel `VOXINFO` framing | Same object framing as the `REG` and `IPJ` objects inside `.gdb` blobs: group magic `0x0FF000FF`, chunk magic `0x1EE100FF`, and the `00 1a cc ff` separator followed by a tag cut to 4 characters (`.gdb` `MAKE`, voxel `ST  `). The constants match in both. The two readers do not share a parser. | **[CONFIRMED]** |
+| Voxel tile compression | The tile reader accepts the same 16-byte compressed-chunk header (`0f0efffe12345678`, then the subtype) as `.gdb` blobs: `DB_COMP_SIZE` (zlib) and `DB_COMP_SPEED` (LZRW1). The real files read in this check decode with the zlib path. Which subtype each tile uses was not tallied. | **[LIKELY]** |
+| Voxel `IPJ` object | Same layout as the `.gdb` `IPJ` struct, shifted by 92 bytes (no blob preamble). Taken from the notes, not re-checked. | **[LIKELY]** |
+| Voxel file layout | Different. 96-byte header, tile directory of 16x16x16 bricks, trailing `VOXINFO`. No pages, line or channel tables, or blob index. | **[CONFIRMED]** |
+| `.geosoft_surface`, `.map`, `.geosoft_3dv` container | Different. Microsoft OLE2 compound files (`D0 CF 11 E0`, 71 of the 91 `.map` files seen), with named streams (`info`, `reg`, `ipj`, `views/...`). | **[CONFIRMED]** |
+| `REG` and `IPJ` streams inside those containers | The same object types as in `.gdb`, carried as OLE2 streams. Embedded display objects in map groups (`VOXD`, `VECTOR3D`) are TLV groups of the voxel kind. | **[LIKELY]** |
+| Surface geometry and map opcodes | Not shared. Raw vertex and triangle arrays, and per-group opcode records. | **[CONFIRMED]** |
+| 20 `.map` files in `012I0336` | A third container (first bytes `00 0a 0e 15 0e 16 1b a2`), not OLE2. | **[UNKNOWN]** |
+
+So the pieces that carry over from the `.gdb` work are the object framing, the
+compressed-chunk header and the `IPJ` and `REG` objects. The paged database
+structure is specific to `.gdb`.
