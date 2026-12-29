@@ -5646,6 +5646,17 @@ zip counts twice (`013K0376`, and `Mesh.geosoft_voxel` in `GM70792`).
    - `ST` member 0 (`valid_count`, `dummy_count`, `min`, `shift`, `max`,
      `sum(x - shift)`, `sum((x - shift)^2)`) matched decoded NumPy arrays on
      **16/16 files** (`||V||` Euclidean magnitude for vector voxels).
+     Re-checked 2026-12-29 against the full files in the zips listed above
+     (71 voxel entries, 56 distinct): the tag is the bytes `ST  ` on disk, and
+     the reader first looked for the byte-reversed `  TS`, so it parsed no stats
+     on any real file (the synthetic fixtures used the same reversed tag). With
+     the tag corrected, `valid_count`, `dummy_count` and `max` match the decoded
+     data on all 71, and `min` and `sum(x - shift)` match on 64. The other 7 are
+     Chalice voxi result files from the 2017-10-31 runs (`Ampl_Magnetization`,
+     `Eproj_Magnetization`, `Susc_x`/`y`/`z`): their stored `min` is `0.0` and
+     their stored sum differs from the data, with counts and maximum still
+     agreeing. Why is **[UNKNOWN]** (stale or differently-masked statistics are
+     a guess). `tests/test_integration_voxel.py` covers it.
 5. **`.geosoft_3dv` inspection ([CONFIRMED]):**
    - Verified 3 public `.geosoft_3dv` files (`033875_033883M_MVI.geosoft_3dv`
      OLE2 v4; `Chalice_Final Susceptibility-MVI.geosoft_3dv` &
