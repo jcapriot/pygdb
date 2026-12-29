@@ -1686,9 +1686,19 @@ def test_blobs_the_directory_does_not_list_are_skipped_with_a_warning(tmp_path):
     ):
         assert db.channels_on_line("L100") == ["Fiducial"]
     with pytest.warns(
-        GDBParseWarning, match=r"no data blob for line 'L100', channel 'Value'"
+        GDBParseWarning,
+        match=r"channel 'Value' has a data blob, but .*does not list it as live.*"
+        r"include_unlisted_blobs=True",
     ):
         assert len(db.read("L100", "Value")) == 0
+
+
+def test_a_pair_with_no_blob_at_all_is_still_reported_as_never_recorded(tmp_path):
+    from pygdb import GDBParseWarning
+
+    db = GDB(_write(tmp_path))
+    with pytest.warns(GDBParseWarning, match=r"likely never recorded"):
+        assert len(db.read("L200", "Value")) == 0
 
 
 def test_include_unlisted_blobs_reads_them_anyway(tmp_path):
@@ -1734,3 +1744,141 @@ def test_legacy_layout_still_uses_the_heuristic_and_calibration(tmp_path):
     db = GDB(str(path))
     assert not db._lines_exact
     npt.assert_array_equal(db.read("L100", "Easting"), [100.0, 100.5, 101.0])
+
+
+# -- empty blobs and unlisted coordinate channels ---------------------------
+#
+# Real ground-magnetics databases hold blobs whose header says `row_count=0`
+# (an empty string channel on every line of one file, a few date, time and
+# inclination channels on some lines of two others). The exporters used to
+# call each of those "likely truncated". A hand-built fixture is enough, no
+# sample file needed.
+
+_EMPTY_CHANNELS = [
+    ChannelSpec("Fiducial", dtype_code=3),
+    ChannelSpec("Value", dtype_code=5),
+    ChannelSpec("Note", dtype_code=5),
+]
+_EMPTY_LINES = [
+    LineSpec(
+        "L100",
+        data={"Fiducial": [1, 2, 3], "Value": [1.0, 2.0, 3.0], "Note": []},
+    ),
+]
+
+
+@pytest.fixture
+def empty_blob_db(tmp_path):
+    path = tmp_path / "empty_blob.gdb"
+    path.write_bytes(build_gdb_bytes(_EMPTY_CHANNELS, _EMPTY_LINES, comp_level=0))
+    return GDB(str(path))
+
+
+def test_the_fixture_really_has_a_blob_with_a_zero_row_count(empty_blob_db):
+    (line_rec,) = empty_blob_db.lines
+    pairs = empty_blob_db._channels_with_data_on_line(line_rec)
+    assert {c.name: blob.row_count for c, blob in pairs}["Note"] == 0
+
+
+def test_an_empty_blob_is_not_called_truncated(empty_blob_db):
+    import warnings
+
+    pytest.importorskip("pandas")
+    pytest.importorskip("xarray")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        df = empty_blob_db.to_dataframe()
+        ds = empty_blob_db.to_xarray()
+        ds_line = empty_blob_db.to_xarray("L100")
+    assert df["Note"].isna().all()
+    assert len(df) == 3
+    assert ds["Note"].shape[-1] in (0, 3)
+    assert "Note" in ds_line
+
+
+def test_a_blob_shorter_than_its_header_says_is_still_called_truncated(
+    empty_blob_db, monkeypatch
+):
+    """Only a header row count of 0 earns the quiet path."""
+    from pygdb import GDBParseWarning
+    from pygdb import gdb as gdb_module
+
+    pytest.importorskip("pandas")
+    real_read = gdb_module.read_blob_values
+
+    def short(path, blob, channel, **kwargs):
+        values = real_read(path, blob, channel, **kwargs)
+        return values[:1] if channel.name == "Value" else values
+
+    monkeypatch.setattr(gdb_module, "read_blob_values", short)
+    with pytest.warns(
+        GDBParseWarning, match=r"decoded 1 row\(s\), expected 3.*truncated"
+    ):
+        empty_blob_db.to_dataframe()
+
+
+def test_to_geoh5_skips_an_empty_blob_without_a_truncation_warning(tmp_path):
+    import warnings
+
+    pytest.importorskip("geoh5py")
+    channels = [
+        ChannelSpec("Easting", dtype_code=5),
+        ChannelSpec("Northing", dtype_code=5),
+        ChannelSpec("Note", dtype_code=5),
+    ]
+    lines = [
+        LineSpec(
+            "L100",
+            data={"Easting": [1.0, 2.0], "Northing": [3.0, 4.0], "Note": []},
+        )
+    ]
+    path = tmp_path / "geoh5_empty.gdb"
+    path.write_bytes(build_gdb_bytes(channels, lines, comp_level=0))
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        GDB(str(path)).to_geoh5(str(tmp_path / "out.geoh5"))
+
+
+def test_to_geoh5_warns_once_when_the_coordinate_channels_have_no_listed_data(
+    tmp_path,
+):
+    """
+    Real case: a file's registry still names X and Y as the coordinate
+    channels, but their blobs are all unlisted by the directory. The export
+    used to say "skipping this line" once per line.
+    """
+    import warnings
+
+    from pygdb import GDBParseWarning
+
+    pytest.importorskip("geoh5py")
+    channels = [
+        ChannelSpec("Fiducial", dtype_code=3),
+        ChannelSpec("Easting", dtype_code=5),
+        ChannelSpec("Northing", dtype_code=5),
+    ]
+    lines = [
+        LineSpec(
+            name,
+            data={
+                "Fiducial": [1, 2],
+                "Easting": [1.0, 2.0],
+                "Northing": [3.0, 4.0],
+            },
+        )
+        for name in ("L100", "L200", "L300")
+    ]
+    unlisted = [(ln.name, ch) for ln in lines for ch in ("Easting", "Northing")]
+    path = tmp_path / "unlisted_coords.gdb"
+    path.write_bytes(build_real_layout_gdb_bytes(channels, lines, unlisted=unlisted))
+    db = GDB(str(path))
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        db.to_geoh5(str(tmp_path / "out.geoh5"))
+    messages = [
+        str(w.message) for w in caught if issubclass(w.category, GDBParseWarning)
+    ]
+    coordinate = [m for m in messages if "no listed data on any line" in m]
+    assert len(coordinate) == 1
+    assert "include_unlisted_blobs=True" in coordinate[0]
+    assert not [m for m in messages if "skipping this line" in m]
