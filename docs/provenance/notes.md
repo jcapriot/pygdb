@@ -5185,6 +5185,94 @@ match with a warning instead of raising), `reader/grd_reader.py`
 
 ---
 
+### 6.3k Seven ground-magnetics databases from a private source; channels outside the Display List -- [LIKELY]
+
+*(Session 31. The files are not public and are not named here. They are
+described by structure only.)*
+
+**What they are.** Seven databases of 7.2 to 46.8 MB, 15 to 19 channels and 3 to
+91 lines each, page size 1,024, `comp_level` 0 (every blob plain, none
+compressed, so nothing for the compression cutoff of section 6.5g). All use one
+coordinate system, WGS 84 / UTM zone 43N. All seven open and read completely,
+and the unseen-feature report is clean on each, so none adds a field to the
+spec.
+
+**Word 116 again -- [CONFIRMED].** In six files every orphaned blob is on the
+free list and word 116 is 0. In the seventh, 292 blobs are orphaned, 100 are on
+the free list (the list is full) and the other 192 span 1,192 pages, which is
+exactly its word 116 (the same full-list shape as section 6.1d).
+
+**The blob directory in the seventh file -- [LIKELY].** Its 1,440 non-zero
+data slots are the 16 channel slots on all 90 lines, and every one passes the
+strict check (it lands on a blob header with the slot's `blob_index` and the
+entry's `n_pages`). None has the `0x4` rewrite bit. The 250 blobs it does not
+list sit in three channel slots (76, 87 and 87 lines) and share no page with a
+listed blob. This is more evidence for the reading in section 6.1c, not a change
+to it.
+
+**Empty blobs -- [CONFIRMED].** A blob can exist with a header `row_count` of 0:
+an empty string channel on 53 lines of one file, and a few date,
+time and inclination channels on some lines of two files (34 more in one, 4 in
+the other). The header says they are empty, so a decoded length of 0 agrees
+with it. The reader had been calling each one "likely truncated" in
+`to_dataframe`, `to_xarray` and `to_geoh5`.
+
+**The three channels outside the Display List -- [LIKELY].** In the seventh
+file the three channels with no directory slots (`X`, `Y`, `Line`) are exactly
+the three missing from the file's `Display List` (its layout is in the Session 12
+notes above): it lists 16 of 19 channels, and in the other six files the list holds
+every channel. The registry in that file still names two of the three as its
+coordinate channels, and their unlisted values equal the file's own
+`X_UTM43N` / `Y_UTM43N` wherever both are non-dummy, so the registry looks stale
+and the channels look hidden or replaced. The vendor's public API has a
+`CHAN_DISPLAYED` channel filter, which suggests the list is the set of channels
+the database window displays.
+
+Over the 203 sample files plus these seven, that holds one way only:
+
+- Of 91 channels that have unlisted blobs, 86 are outside the Display List, in 19
+  files. In 18 of the 19 every such channel is outside it. The other has 18
+  such channels, 13 of them outside it.
+- The converse fails: 46 of 203 sample files have channels outside the Display
+  List whose blobs are all listed (for example 40 such channels in the 19 files
+  above).
+- Four files (`GL130063_Canexplor_*`) show an empty Display List, so they say
+  nothing.
+
+**Are the unlisted blobs complete? -- [LIKELY] for length, [UNKNOWN] for why some
+are absent.** In the seventh file, read with `include_unlisted_blobs=True`: every
+unlisted blob has the same row count as the other channels on its line and none is
+all dummy. `X` equals `X_UTM43N` in all 72,473 cells where both are non-dummy, `Y`
+equals `Y_UTM43N` in all 86,596, and `Line` equals the line's number on all 87
+lines that have it. So the data that is there is complete and correct. But the
+three channels are not on every line: `X` has a blob on 76 of the 90 lines, `Y`
+and `Line` on 87. On the missing lines (14, 3 and 3, the three `Line` gaps being
+among the `X` gaps) there is no blob at all, not even an unlisted one, while the
+lines have complete `X_UTM43N` data. Why is unknown.
+
+Across the 19 files that have unlisted blobs (the 203 sample files plus these
+seven), comparing each blob's header row count with the most common count among
+the listed blobs on the same line: unlisted blobs match in 14,755 of 14,828 pairs
+(99.5%) and listed blobs in the same files in 73,541 of 75,175 (97.8%). The
+exceptions are two copies of one small gravity database (13 of 13 unlisted blobs
+differ) and one magnetics database (43 of 78). This compares row counts only;
+only the seventh file's values were compared with another channel.
+
+**A byte in the channel record that follows it loosely -- [UNKNOWN].** At `+86`
+(documented as `array_basetype_code`, **[LIKELY]**) the three channels read 1 and
+their sixteen neighbors read 0. Tallying that offset against Display List
+membership over the same 7,000 channels:
+
+| `+86` | outside the list | in the list |
+|---|---|---|
+| 0 | 65 | 2,784 |
+| 1 | 171 | 6 |
+| 2 | 15 | 1,639 |
+
+A value of 1 goes with being outside the list in 171 of 177 channels, but 65
+channels with 0 are also outside it, so it is not a clean flag. What it means is
+unknown.
+
 ## 7. Working reader
 
 `reader/grd_reader.py` — **fully working**, reads both compressed and

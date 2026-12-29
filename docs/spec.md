@@ -237,12 +237,20 @@ Evidence, on all 22 corpus files and the supplied file:
   the first copy and 8 at the last. All 13 pairs that could be labelled
   independently (8 against spreadsheet exports, 5 by other means) agree with
   the directory.
-- **A zero slot means the blob is not live: it was freed.** Every chain
-  blob that no data or registry slot references is either on the free list
-  below or counted in header word 116, in all 31 files. That includes
-  `SAMAGEM_CDI`'s two whole channels, `afgrav.gdb`'s 13 single-line
-  channels and the supplied file's six. Why a whole channel's data was
-  freed (deleted, rewritten) is not recorded.
+- **A zero slot means the blob is not listed as live -- [LIKELY] that it was
+  freed.** The file itself counts every such blob as lost: each chain blob
+  that no data or registry slot references is either on the free list below or
+  counted in header word 116, in all 38 files checked (the 31 above plus seven
+  more). Whole channels can sit behind zero slots (two in `SAMAGEM_CDI`, 13
+  single-line channels in `afgrav.gdb`, six blobs in the supplied file).
+  "Freed" need not mean discarded, though. In one of the seven newer files,
+  three channels behind zero slots hold complete, correct values: they equal
+  the file's own coordinate channels cell for cell.
+- **Channels with unlisted blobs are nearly always outside the `Display List`
+  (§9) -- [LIKELY]** that they are hidden channels. In 18 of the 19 files that
+  have unlisted blobs, every such channel is missing from the list (86 of 91
+  channels over all 19; `provenance/notes.md` §6.3k). The reverse does not
+  hold: many channels outside the list have all their blobs listed.
 - **The `cache` slots are a free list -- [CONFIRMED] identity, [LIKELY]
   purpose.** Entries have the same form, with flag `0x8` or `0xC`. Within
   one file's free list the flag is nearly always uniform. An empty slot is
@@ -1287,7 +1295,7 @@ the same convention as a channel's string type (§3.1).
 | Object | Element type | Element |
 |---|---|---|
 | registries (`__<n>`, `__dbreg`) | `-256` (the "constant" `00 ff ff ff` at `+120`) | `KEY\0value\0` |
-| `Display List` | `-82` (33 objects) or `-130` (15, newer files) | `channel name\0handle\0` |
+| `Display List` | `-82` (33 objects) or `-130` (15, newer files) | `channel name\0handle\0` (a channel missing from it is not displayed, **[LIKELY]**: the vendor API's `CHAN_DISPLAYED` filter, and §2.2) |
 | `Database Extension Objects` (leftover bytes only) | `-256` | -- |
 
 So a registry's `+124` entry count is simply the VV's length. A

@@ -4840,3 +4840,35 @@ The two sessions above name the surveys and files they used but not where to get
 - The Quebec server stalled on a plain `GET` of `GM70792ADN001.zip` (even an open-ended range), but served bounded `206` ranges, so that file was fetched in 8 MiB ranges. This matches the "HTTP 206 range requests" in Session 28.
 - The zips hold more voxel, surface and `.map` files than the sessions cite (for example `013K0374` has 4 `.geosoft_surface` files on its own). Which entries the derivations used is not recorded.
 - We then re-ran the readers on the full files. All 71 voxel entries and 10 surface files read. One four-file combination reproduces Session 29's surface totals exactly. The voxel `ST` stats group was never parsed (the reader looked for the byte-reversed tag), and with the tag fixed 64 of 71 files match on every stat and 7 differ in `min` and sum. 3 of the 375,977 vertices in those four surfaces have zero-length normals. 20 `.map` files in `012I0336` are not OLE2. Details and confidence ratings are in notes §14 and §15--16.
+
+## Session 31 -- seven private ground-magnetics databases, and the Display List (2026-12-29)
+
+Seven databases from a private client source (not named here) were read in
+place, and their structure checked against the reader. They are described in
+notes section 6.3k.
+
+- All seven are page 1,024, `comp_level` 0, with plain blobs only, so they did
+  not move the compression cutoff. All open and read completely and the
+  unseen-feature report is clean on each.
+- Header word 116 agrees again. One file has a full free list (100 listed of 292
+  orphans) and its other 192 orphans span 1,192 pages, exactly its word 116.
+- That same file has three channels whose directory slots are all zero (250
+  unlisted blobs over 76, 87 and 87 lines), and exactly those three are missing
+  from its `Display List`. We then checked every sample file: of 91 channels with
+  unlisted blobs, 86 are outside the Display List, in 19 files (18 of them
+  entirely), but 46 of 203 files also have listed channels outside it. So
+  "unlisted blobs" implies "not displayed" almost always, and not the reverse.
+- The channel record differs between those three channels and their neighbors at
+  one byte, `+86` (1 against 0). Over the corpus it goes with being outside the
+  list loosely (171 of 177 channels with value 1), and not cleanly (65 channels
+  with 0 are outside it too). Left [UNKNOWN].
+- The unlisted blobs hold complete data where they exist. In the seventh file
+  `X` and `Y` equal the file's own `X_UTM43N` and `Y_UTM43N` in every non-dummy
+  cell, and `Line` equals the line number, but the three channels are missing
+  from 14, 3 and 3 lines altogether. Across the corpus the unlisted blobs match
+  their line's row count in 99.5% of pairs (listed ones 97.8%).
+- Three reader warnings the owner of the files reported were reproduced and are
+  fixed in the code (empty blobs called truncated, `read` saying "never
+  recorded" for an unlisted blob, and one skip notice per line when the
+  registry's coordinate channels have no listed data). That is implementation
+  work, so it is in `CHANGELOG.md` and not here.
