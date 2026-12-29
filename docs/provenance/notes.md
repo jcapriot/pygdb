@@ -5758,3 +5758,54 @@ zip counts twice (`013K0376`, and `Mesh.geosoft_voxel` in `GM70792`).
      emits `VoxelParseWarning` until verified against real files.
    - Rotated voxels (non-zero Z-axis yaw in `IPJ` member 1) have not yet been
      observed (all 16 real files have `IPJ` member 1 orientation unset).
+
+---
+
+## 15--16. Sibling OLE2 Formats: `.geosoft_surface`, `.map`, and `.geosoft_3dv` (Session 29)
+
+Clean-room derivation against 8 real public files from Newfoundland & Labrador
+GeoFiles (`013K0365`, `013K0374`, `013K0376`, `014E0232`): 4 `.geosoft_surface`
+files (paired with all 4 `.geosoft_voxel` source models), 3 `.geosoft_3dv`
+views, and 1 Oasis montaj `.map` (`1558M_Ground Mag_N83.map`, paired with
+`1558M_Ground Mag.grd`).
+
+**Where the deliveries are.** Each is a single zip on the Newfoundland &
+Labrador GeoFiles portal, downloaded in full on 2026-12-29 (each byte count
+equals the server's `Content-Length`). The counts are zip entries by extension,
+so a file stored in two folders of the same zip counts twice. The zips hold
+more files than the 8 cited above: which of them the derivation used is not
+recorded here.
+
+| Delivery | URL | Bytes | Entries |
+|---|---|---|---|
+| `013K0365` | `https://gis.geosurv.gov.nl.ca/geofilezip/LAB/013K/013K0365.zip` | 21,232,026 | 1 `.geosoft_surface`, 1 `.geosoft_voxel` |
+| `013K0374` | `https://gis.geosurv.gov.nl.ca/geofilezip/LAB/013K/013K0374.zip` | 243,166,217 | 4 `.geosoft_surface`, 4 `.geosoft_voxel`, 4 `.geosoft_3dv` |
+| `013K0376` | `https://gis.geosurv.gov.nl.ca/geofilezip/LAB/013K/013K0376.zip` | 186,697,965 | 4 `.geosoft_surface`, 8 `.geosoft_voxel`, 4 `.geosoft_3dv` |
+| `014E0232` | `https://gis.geosurv.gov.nl.ca/geofilezip/LAB/014E/014E0232.zip` | 297,705,331 | 4 `.geosoft_surface`, 4 `.geosoft_voxel`, 4 `.geosoft_3dv`, 9 `.map` (including `1558M_Ground Mag_N83.map` and `1558M_Ground Mag.grd`) |
+
+1. **`.geosoft_surface` (`pygdb/surface_reader.py`) — [CONFIRMED]:**
+   - OLE2 container (`info` = `GEOSURFACEFILE`, `ipj` = `IPJ`, `surfaces/{guid~1}/{properties,geometry}`).
+   - `GEOPROPS` typed key-value table (`1=i32, 5=f64, 6=GUID, 7=UTF-8 string, 9=(A,B,G,R)` color) recovers `Name`, `Type`, `SourceName`, `SecondarySourceMeasure` (isosurface threshold), `DefaultColour`, and `DefaultTransparency` with `0 B` remainder across all 16 shells.
+   - `GEOSURFACE` geometry stream stores `n_components` uncompressed meshes: `n_vertices × 48 B` (`<6d` = `x, y, z, nx, ny, nz`) + `n_triangles × 36 B` (`<3I3d` = `v0, v1, v2, fnx, fny, fnz`) + 16 B footer (`0xFFCC1A00`).
+   - **Independent voxel cross-validation:** Trilinearly interpolating each paired `.geosoft_voxel` (`pygdb.read_voxel`) at mesh vertices matched `SecondarySourceMeasure` across all 16 shells (`375,977` vertices, `728,212` triangles): e.g. `Near Miss` `Isosurface 0.0001` median error `4.62e-9`, `032554M` `Isosurface 0.001` median error `2.44e-8`, `033875` `Isosurface >0.0005` median error `1.04e-7`; unit normals accurate to `3.33e-16`.
+   - **Re-checked 2026-12-29 against the full zips listed above:** all 10 distinct
+     `.geosoft_surface` files read with every triangle index in range. Exactly one
+     four-file combination reproduces the totals above (16 shells, 375,977 vertices,
+     728,212 triangles): `Near Miss` (`013K0365`), `032554M Mag MVI_Ampl` (`013K0374`),
+     `033875_033883M_MVI_Ampl` (`013K0376`) and `1558M_Ground Mag_2021-08-25_17-33-26_Susc`
+     (`014E0232`). Vertex normals are unit to `3.3e-16` except 3 of those 375,977
+     vertices (1 in `Near Miss`, 2 in the `1558M` surface), whose stored normal has
+     zero length; across all 10 files 15 of 1,836,893 vertices do. Why is **[UNKNOWN]**
+     (degenerate vertices is a guess).
+2. **`.map` & `.geosoft_3dv` (`pygdb/map_reader.py`) — [CONFIRMED]:**
+   - Identical OLE2 container (`info` = `MAP\x1a`, `reg`, `views/<name>/`, `packedfiles/`).
+   - `54 / 54` `MVIEW` vector-group streams walked cleanly using the 2-byte `<op, flags>` framing (`flags & 0x80` = `u32`-prefixed variable record, `flags == 0x01` = 8-byte fixed record, `(0x00, 0x00)` = end-of-group terminator guarding against in-place edit slack).
+   - Confirmed 2D contours (`0x5E` Z-level + `0xF5`/`0xF6` UTM coords), 7,739-pt survey flight paths (`path_1558m_ground mag`), multi-ring claim polygons (`0x0E/0x82`), UTF-8 labels (`0x30/0x82`), 3D drillholes (`0x20/0x83`), 3D symbol clouds (`0x34/0x83`, 21,988 pts in `013K0376`), `VECTOR3D` (`0x66/0x82`, `18,522` MVI arrow vectors), and embedded `packedfiles/` `.grd` grids decoded directly via `pygdb.read_grd`.
+   - **Re-checked 2026-12-29 against the full zips:** 81 of the 101 distinct `.map` and
+     `.geosoft_3dv` files in them read. `033875_033883M_MVI.geosoft_3dv` holds 21,988
+     symbol points and one `VECTOR3D` group of 18,522 arrows, and the `.grd` packed in
+     `1558M_Ground Mag_N83.map` is 49 x 54. The 7,739-point flight path and the
+     "54 / 54 `MVIEW` streams" count were not re-checked. The other 20 files are all `.map`
+     files of `012I0336` (Daniels Harbour) and start `00 0a 0e 15 0e 16 1b a2`, not the OLE2
+     magic, so they are a different map container, **[UNKNOWN]**, and the reader rejects
+     them with a clear error.

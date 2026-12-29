@@ -4803,6 +4803,44 @@ ground-truth witnesses (notes §14, spec §14).
   exported in `pygdb/__init__.py`, with synthetic unit tests in
   `tests/test_voxel_reader.py`.
 
+## Session 29 -- Sibling OLE2 formats: `.geosoft_surface`, `.map`, and `.geosoft_3dv` (2026-12-24)
+
+Extended clean-room coverage to Geosoft's OLE2 Compound Binary family
+(`.geosoft_surface` 3D meshes and `.map`/`.geosoft_3dv` 2D/3D map views)
+using 8 real public files from Newfoundland & Labrador GeoFiles (`013K0365`,
+`013K0374`, `013K0376`, `014E0232`) plus paired `.geosoft_voxel` and `.grd`
+witnesses (notes §15--16, spec §15--16).
+
+- **`.geosoft_surface`:** Decoded `GEOSURFACEFILE`, `GEOPROPS` typed
+  key-value metadata, `IPJ` CRS, and `GEOSURFACE` uncompressed 3D triangle
+  meshes (`48 B/vert` XYZ+normal, `36 B/tri` indices+face-normal) with `0 B`
+  remainder on all 16 shells (`375,977` vertices, `728,212` triangles) and
+  cross-validated every shell against its paired `.geosoft_voxel` via
+  trilinear interpolation (`1e-9`--`1e-6` match to `SecondarySourceMeasure`).
+- **`.map` & `.geosoft_3dv`:** Decoded `MAP\x1a` OLE2 layout, `REG`
+  key/value streams, per-view `IPJ`, byte-for-byte embedded `packedfiles/`
+  `.grd` grids (via `pygdb.read_grd`), and `54 / 54` `MVIEW` vector-group
+  streams (`0x00 0x00` EOF terminator caught in-place edit slack in
+  `titles_1`, `agg_measured_mag`, and `surf_*`), including 2D contours with
+  `0x5E` Z-values, survey paths, multi-ring polygons (`0x0E/0x82`), UTF-8
+  text labels (`0x30/0x82`), 3D polylines (`0x20/0x83`), 3D point clouds
+  (`0x34/0x83`), and `VECTOR3D` (`0x66/0x82`) arrow arrays.
+- **Implementation:** Added `pygdb/_ole2.py`, `pygdb/surface_reader.py`
+  (`read_surface`, `to_obj`, `to_ply`, `to_geoh5`), and `pygdb/map_reader.py`
+  (`read_map`, `to_geojson`, `extract_packed_files`), exported from
+  `pygdb/__init__.py`, with synthetic unit tests in
+  `tests/test_surface_and_map_reader.py` (`298 passed, 62 skipped`, `ruff`
+  clean).
+
+## Session 30 -- locating the public deliveries behind Sessions 28 and 29 (2026-12-29)
+
+The two sessions above name the surveys and files they used but not where to get them. We found the portal URL for each delivery, downloaded the zips (all but `GM70180`) and listed their contents. Every byte count equals the server's `Content-Length`. The URLs, sizes and entry counts are in notes §14 and §15--16.
+
+- All seven zips we opened are public downloads (no sign-in). `GM70180` is a 264,285,402-byte zip in a public directory listing, not downloaded or opened here.
+- The Quebec server stalled on a plain `GET` of `GM70792ADN001.zip` (even an open-ended range), but served bounded `206` ranges, so that file was fetched in 8 MiB ranges. This matches the "HTTP 206 range requests" in Session 28.
+- The zips hold more voxel, surface and `.map` files than the sessions cite (for example `013K0374` has 4 `.geosoft_surface` files on its own). Which entries the derivations used is not recorded.
+- We then re-ran the readers on the full files. All 71 voxel entries and 10 surface files read. One four-file combination reproduces Session 29's surface totals exactly. The voxel `ST` stats group was never parsed (the reader looked for the byte-reversed tag), and with the tag fixed 64 of 71 files match on every stat and 7 differ in `min` and sum. 3 of the 375,977 vertices in those four surfaces have zero-length normals. 20 `.map` files in `012I0336` are not OLE2. Details and confidence ratings are in notes §14 and §15--16.
+
 ## Session 31 -- seven private ground-magnetics databases, and the Display List (2026-12-29)
 
 Seven databases from a private client source (not named here) were read in
@@ -4834,4 +4872,3 @@ notes section 6.3k.
   recorded" for an unlisted blob, and one skip notice per line when the
   registry's coordinate channels have no listed data). That is implementation
   work, so it is in `CHANGELOG.md` and not here.
-

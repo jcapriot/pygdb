@@ -1751,4 +1751,94 @@ little-endian 32-byte object/member TLV header already seen in `.gdb`
 
 ### 14.3 Sibling `.geosoft_3dv` note — **[CONFIRMED]**
 
-Inspected 3 real `.geosoft_3dv` files (Quebec & Labrador): `.geosoft_3dv` is an **OLE2 Compound Binary** container (v3 512 B or v4 4096 B sectors) storing a Geosoft 3D Map/View (`views/3d/` with `ipj`, `reg`, `_3dn` camera, `VOXD` voxel display links, `VOXSURF` isosurfaces, `VECTOR3D`/`symb_*` display groups), not a primary voxel array format.
+See §16 below for the full clean-room specification of `.map` and `.geosoft_3dv` OLE2 containers.
+
+---
+
+## 15. Sibling 3D surface format (`.geosoft_surface`)
+
+**[CONFIRMED]** end-to-end across **4 real public files** (**16 surface shells, 375,977 vertices, 728,212 triangles**, Newfoundland & Labrador GeoFiles `013K0365`, `013K0374`, `013K0376`, `014E0232`), with **0 B remainder** on every `GEOSURFACE` and `GEOPROPS` stream and direct cross-validation against all **4 paired `.geosoft_voxel` witnesses** (`1e-9`--`1e-6` trilinear median match to `SecondarySourceMeasure`; unit normals accurate to `3.33e-16` except 3 vertices whose stored normal has zero length). See `provenance/notes.md` §15--16 and `provenance/log.md` Session 29.
+
+### 15.1 OLE2 container & storage layout — **[CONFIRMED]**
+
+Standard OLE2 Compound Binary File (CFBF v3/v4) containing:
+
+- `info` — TLV `GROUP "GEOSURFACEFILE"` (`CHUNK 00`: `0xFFCC1A00`, `version: u32`, `file_guid: 16 B`, `n_surfaces: u32`, `surface_guids: 16 B × n_surfaces`; `CHUNK 01`: 16 B).
+- `ipj` — standard TLV `GROUP "IPJ"` (§8, §14.2).
+- `surfaces/{<guid-prefix>~1/` — one OLE2 storage per surface shell (31-char truncated GUID folder name matched by prefix to `surface_guids`), containing:
+  - `properties` — TLV `GROUP "GEOPROPS"` (`0xFFCC1A00`, `ver: u32`, `n_props: u32`, followed by `n_props` entries of `<klen: u32> <key_utf8> <vtype: u32> <value>` and 4 trailing zero bytes):
+    - `vtype == 1`: `int32` (`4 B`, e.g. `DefaultRenderMode`, `Version`)
+    - `vtype == 5`: `float64` (`8 B`, e.g. `DefaultTransparency`, `SecondarySourceMeasure` = isosurface value, `SourceMeasure`; `-1e32` = dummy)
+    - `vtype == 6`: `GUID` (`16 B` mixed-endian UUID, e.g. `SourceGuid`)
+    - `vtype == 7`: length-prefixed UTF-8 string (`u32 len` + bytes, e.g. `Name`, `Type = "ISOSURFACE"`, `SourceName`)
+    - `vtype == 9`: 4-byte Geosoft color `(alpha, B, G, R)` (e.g. `DefaultColour`)
+  - `geometry` — TLV `GROUP "GEOSURFACE"` (`0xFFCC1A00`, `ver: u32`, `n_components: u32`), followed by `n_components` mesh blocks:
+    - Component header (`36 B`): `<0xFFCC1A00, cver: u32, cflags: u32, cid: u32, area: f64, volume: f64, n_vertices: u32>`
+    - Vertex buffer (`n_vertices × 48 B`): `<6d` = `(x, y, z, nx, ny, nz)` (world coordinates + unit vertex normals)
+    - Triangle count (`u32`) + triangle buffer (`n_triangles × 36 B`): `<3I3d` = `(v0, v1, v2, fnx, fny, fnz)` (0-based vertex indices + unit face normals)
+    - Footer (`16 B`): `<0xFFCC1A00, flags: u32, extra: f64>`
+
+---
+
+## 16. Sibling 2D/3D map containers (`.map` and `.geosoft_3dv`)
+
+**[CONFIRMED]** across real public `.map` and `.geosoft_3dv` files from Newfoundland & Labrador GeoFiles (`014E0232`, `013K0374`, `013K0376`): **54 / 54** `MVIEW` vector group streams parsed with zero framing errors.
+
+### 16.1 OLE2 container structure — **[CONFIRMED]**
+
+Both `.map` (2D maps) and `.geosoft_3dv` (3D views) share the same OLE2 Compound Binary container:
+
+- `info` (`12 B`): magic `b"MAP\x1a"` + version/flags.
+- `reg`: TLV `GROUP "REG"` → `0xFFCC1A00 "REG "` + `0xFFCC1A00 "VV  "` with negative `GS_TYPE` string stride (`-256` = 256 B fixed slots containing `"KEY\0VALUE\0"`).
+- `views/<view_name>/`: one storage per view (`base`, `data`, `3d`, etc.):
+  - ` viewdata /ipj`, ` viewdata /reg`, ` viewdata /_3dn` (3D camera), ` viewdata /view3d_tree`
+  - Individual vector/display group streams (`contour_*`, `path_*`, `spf_*`, `symb_*`, `surpac_*`, `agg_*`, `vox_*`, `surf_*`, `vector_*`).
+- `packedfiles/`: byte-for-byte embedded Geosoft `.grd` grids (readable via `read_grd`), `.xml`/`.gi` sidecars, and embedded imagery.
+
+### 16.2 `MVIEW` vector-group opcode framing — **[CONFIRMED]**
+
+Each vector group stream is a sequential stream of 2-byte records `<op: u8, flags: u8>`:
+
+- `op == 0x00, flags == 0x00`: **End-of-group terminator** (bytes after this are slack space from in-place edits).
+- `flags & 0x80` set: **Variable-length record** — `<plen: u32>` followed by `plen` payload bytes.
+- `flags == 0x01`: **Fixed-length 8-byte record** — `8` payload bytes.
+
+Confirmed geometry & object opcodes:
+
+| Opcode | Flags | Payload Layout | Meaning |
+|---|---|---|---|
+| `0x5E` | `0x01` | `<d` (8 B) | Contour elevation / Z-level (`float64`) |
+| `0xF4` | `0x81` | `<4d` (32 B) | 2D line segment `(x0, y0, x1, y1)` |
+| `0xF5` | `0x81` | `<2d × N` | 2D open polyline (contours, survey paths) |
+| `0xF6` | `0x81` | `<2d × N` | 2D closed polygon (contour rings, claims) |
+| `0xF7` | `0x81` | `<4d` (32 B) | 2D rectangle `(x0, y0, x1, y1)` |
+| `0xF9` | `0x81` | `<4d × K` | 2D multi-segment lines |
+| `0x0E` | `0x82` | `<2I` `(n_rings, n_pts)` + `u32[n_rings]` + `<2d × n_pts` | 2D multi-ring polygon |
+| `0x30` | `0x82` | `<2d` `(x, y)` + optional UTF-8 BOM + NUL-terminated text | 2D text label |
+| `0x20` | `0x83` | `<I` `n_pts` + `<3d × n_pts` | 3D polyline / drillhole trace |
+| `0x34` | `0x83` | `<4d` (32 B) | 3D point / symbol `(x, y, z, value/size)` |
+| `0x86` | `0x81` | `<9d` (72 B) | 3D local-to-world plane transform |
+| `0x58`/`0x61`/`0x63` | `0x82` | TLV `GROUP` (`AGG`, `VOXD`, `VOXSURF`) | Embedded grid/voxel/surface display object |
+| `0x66` | `0x82` | TLV `GROUP "VECTOR3D"` (`0xFFCC1A00 "3TCV"` + two `VV` `GS_FLOAT3D` arrays `positions`, `vectors`, + source path + `REG`) | 3D vector arrows (e.g. MVI magnetization vectors) |
+
+## 17. How the sibling formats relate to `.gdb`
+
+Which pieces are shared with the `.gdb` container and which are not, as of the
+2026-12-29 re-check against the full public files (71 voxel entries, 10 surface
+files, 101 map-family files). Ratings are for the comparison, not for the
+sections it points at.
+
+| Piece | Relation to `.gdb` | Rating |
+|---|---|---|
+| Voxel `VOXINFO` framing | Same object framing as the `REG` and `IPJ` objects inside `.gdb` blobs: group magic `0x0FF000FF`, chunk magic `0x1EE100FF`, and the `00 1a cc ff` separator followed by a tag cut to 4 characters (`.gdb` `MAKE`, voxel `ST  `). The constants match in both. The two readers do not share a parser. | **[CONFIRMED]** |
+| Voxel tile compression | The tile reader accepts the same 16-byte compressed-chunk header (`0f0efffe12345678`, then the subtype) as `.gdb` blobs: `DB_COMP_SIZE` (zlib) and `DB_COMP_SPEED` (LZRW1). The real files read in this check decode with the zlib path. Which subtype each tile uses was not tallied. | **[LIKELY]** |
+| Voxel `IPJ` object | Same layout as the `.gdb` `IPJ` struct, shifted by 92 bytes (no blob preamble). Taken from the notes, not re-checked. | **[LIKELY]** |
+| Voxel file layout | Different. 96-byte header, tile directory of 16x16x16 bricks, trailing `VOXINFO`. No pages, line or channel tables, or blob index. | **[CONFIRMED]** |
+| `.geosoft_surface`, `.map`, `.geosoft_3dv` container | Different. Microsoft OLE2 compound files (`D0 CF 11 E0`, 71 of the 91 `.map` files seen), with named streams (`info`, `reg`, `ipj`, `views/...`). | **[CONFIRMED]** |
+| `REG` and `IPJ` streams inside those containers | The same object types as in `.gdb`, carried as OLE2 streams. Embedded display objects in map groups (`VOXD`, `VECTOR3D`) are TLV groups of the voxel kind. | **[LIKELY]** |
+| Surface geometry and map opcodes | Not shared. Raw vertex and triangle arrays, and per-group opcode records. | **[CONFIRMED]** |
+| 20 `.map` files in `012I0336` | A third container (first bytes `00 0a 0e 15 0e 16 1b a2`), not OLE2. | **[UNKNOWN]** |
+
+So the pieces that carry over from the `.gdb` work are the object framing, the
+compressed-chunk header and the `IPJ` and `REG` objects. The paged database
+structure is specific to `.gdb`.
