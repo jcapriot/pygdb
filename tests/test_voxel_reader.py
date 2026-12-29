@@ -42,7 +42,9 @@ def _tlv_node(
 
 
 def _zlib_stream(raw: bytes) -> bytes:
-    return CHUNK_MAGIC + struct.pack("<2I", DB_COMP_SIZE, 1) + zlib.compress(raw, level=1)
+    return (
+        CHUNK_MAGIC + struct.pack("<2I", DB_COMP_SIZE, 1) + zlib.compress(raw, level=1)
+    )
 
 
 def _lzrw1_stored_raw_stream(raw: bytes) -> bytes:
@@ -197,7 +199,9 @@ def build_synthetic_voxel(
             continue
 
         if is_vec:
-            brick = np.full((tile_size, tile_size, tile_size, ncomp), dummy_val, dtype=dt)
+            brick = np.full(
+                (tile_size, tile_size, tile_size, ncomp), dummy_val, dtype=dt
+            )
             sub_clean = np.where(np.isnan(sub), dummy_val, sub).astype(dt)
             brick[: z1 - z0, : y1 - y0, : x1 - x0, :] = sub_clean.transpose(2, 1, 0, 3)
         else:
@@ -210,7 +214,11 @@ def build_synthetic_voxel(
 
         raw_brick = brick.tobytes()
         if corrupt_tile_index is not None and ti == corrupt_tile_index:
-            comp = CHUNK_MAGIC + struct.pack("<2I", DB_COMP_SIZE, 1) + b"\x78\x9cBADCORRUPT"
+            comp = (
+                CHUNK_MAGIC
+                + struct.pack("<2I", DB_COMP_SIZE, 1)
+                + b"\x78\x9cBADCORRUPT"
+            )
         elif tile_compressor == "zlib":
             comp = _zlib_stream(raw_brick)
         elif tile_compressor == "lzrw1_raw":
@@ -226,7 +234,9 @@ def build_synthetic_voxel(
     tbl_raw = b"".join(struct.pack("<QI", off, sz) for off, sz in tile_entries)
     tbl_stream = _zlib_stream(tbl_raw)
 
-    voxs_blob = _tlv_node(TLV_GROUP_MAGIC, b"VOXS", b"\x00" * 16) if include_voxs else b""
+    voxs_blob = (
+        _tlv_node(TLV_GROUP_MAGIC, b"VOXS", b"\x00" * 16) if include_voxs else b""
+    )
 
     pre = bytearray(96)
     struct.pack_into(
@@ -277,11 +287,12 @@ def build_synthetic_voxel(
         voxinfo0.extend(_build_st_group(valid_vals, nx * ny * nz))
 
     guid1 = bytes(range(16))
-    vi_chunks = (
-        _tlv_node(TLV_CHUNK_MAGIC, b"\x00" * 16, bytes(voxinfo0), len_hi=legacy_len_hi)
-        + _tlv_node(TLV_CHUNK_MAGIC, b"\x01" * 16, guid1, len_hi=legacy_len_hi)
+    vi_chunks = _tlv_node(
+        TLV_CHUNK_MAGIC, b"\x00" * 16, bytes(voxinfo0), len_hi=legacy_len_hi
+    ) + _tlv_node(TLV_CHUNK_MAGIC, b"\x01" * 16, guid1, len_hi=legacy_len_hi)
+    voxinfo_group = _tlv_node(
+        TLV_GROUP_MAGIC, b"VOXINFO", vi_chunks, len_hi=legacy_len_hi
     )
-    voxinfo_group = _tlv_node(TLV_GROUP_MAGIC, b"VOXINFO", vi_chunks, len_hi=legacy_len_hi)
     return outer_vox + bytes(tile_blobs) + voxs_blob + voxinfo_group
 
 

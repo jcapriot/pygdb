@@ -172,7 +172,7 @@ def _decompress_geosoft_stream(
         return zlib.decompress(buf[16:])
     if comp_type == DB_COMP_SPEED:
         if expected_size is not None:
-            return bytes(decode_speed_blob(buf, 0, expected_size))
+            return bytes(decode_speed_blob(buf, expected_size))
         chunk = parse_chunk_header(buf, 0)
         return bytes(decode_speed_chunk(buf, chunk))
     if comp_type == 0:
@@ -907,9 +907,7 @@ def _parse_header_and_tiles(
     inner_end = TLV_HEADER_SIZE + l0
     m1, l1, _v1, _t1, leg1 = _read_tlv_header(data, TLV_HEADER_SIZE, inner_end)
     if m1 != TLV_CHUNK_MAGIC or l1 < VOX_PREHEADER_SIZE + 16:
-        raise ValueError(
-            f"malformed VOX header chunk: magic={m1:#010x} length={l1}"
-        )
+        raise ValueError(f"malformed VOX header chunk: magic={m1:#010x} length={l1}")
 
     body1 = data[2 * TLV_HEADER_SIZE : 2 * TLV_HEADER_SIZE + l1]
     (
@@ -947,15 +945,10 @@ def _parse_header_and_tiles(
     tile_data_bytes, voxs_section_bytes = struct.unpack_from("<2Q", body1, 0x50)
 
     stream_slice = body1[VOX_PREHEADER_SIZE:]
-    if (
-        tile_table_stream_bytes > 0
-        and tile_table_stream_bytes <= len(stream_slice)
-    ):
+    if tile_table_stream_bytes > 0 and tile_table_stream_bytes <= len(stream_slice):
         stream_slice = stream_slice[:tile_table_stream_bytes]
 
-    tbl_raw = _decompress_geosoft_stream(
-        stream_slice, expected_size=n_tiles * 12
-    )
+    tbl_raw = _decompress_geosoft_stream(stream_slice, expected_size=n_tiles * 12)
     if len(tbl_raw) < n_tiles * 12:
         raise ValueError(
             f"tile directory truncated: got {len(tbl_raw)} B, expected {n_tiles * 12} B"
@@ -1262,9 +1255,7 @@ def read_voxel(
         partial_count = dx_t * dy_t * dz_t * n_comp
         if len(arr) == full_count:
             if n_comp == 1:
-                blk = arr.reshape(tsz, tsz, tsz)[:dz_t, :dy_t, :dx_t].transpose(
-                    2, 1, 0
-                )
+                blk = arr.reshape(tsz, tsz, tsz)[:dz_t, :dy_t, :dx_t].transpose(2, 1, 0)
             else:
                 blk = arr.reshape(tsz, tsz, tsz, n_comp)[
                     :dz_t, :dy_t, :dx_t, :
