@@ -23,7 +23,9 @@ class Ole2ContainerError(ValueError):
 def read_ole2_tree(data: bytes) -> dict[str, bytes]:
     """Return ``{slash_path: raw_bytes}`` for every stream in an OLE2 file."""
     if len(data) < 512 or data[:8] != OLE2_MAGIC:
-        raise Ole2ContainerError("Input is not an OLE2 Compound Binary file (missing D0 CF 11 E0 magic)")
+        raise Ole2ContainerError(
+            "Input is not an OLE2 Compound Binary file (missing D0 CF 11 E0 magic)"
+        )
 
     major_ver = struct.unpack_from("<H", data, 26)[0]
     sec_shift = struct.unpack_from("<H", data, 30)[0]
@@ -96,13 +98,21 @@ def read_ole2_tree(data: bytes) -> dict[str, bytes]:
         left, right, child = struct.unpack_from("<3I", ent, 68)
         s0 = struct.unpack_from("<I", ent, 116)[0]
         sz = struct.unpack_from("<Q" if major_ver == 4 else "<I", ent, 120)[0]
-        nm = ent[: max(0, nlen - 2)].decode("utf-16-le", errors="replace") if otype != 0 and nlen >= 2 else ""
+        nm = (
+            ent[: max(0, nlen - 2)].decode("utf-16-le", errors="replace")
+            if otype != 0 and nlen >= 2
+            else ""
+        )
         nodes.append((otype, nm, left, right, child, s0, sz))
 
     root = nodes[0]
     mini_stream = _read_chain(root[5], root[6]) if root[6] > 0 else b""
     mfat_bytes = _read_chain(first_mfat, n_mfat * sec_size) if n_mfat > 0 else b""
-    mfat = struct.unpack_from(f"<{len(mfat_bytes) // 4}I", mfat_bytes, 0) if mfat_bytes else ()
+    mfat = (
+        struct.unpack_from(f"<{len(mfat_bytes) // 4}I", mfat_bytes, 0)
+        if mfat_bytes
+        else ()
+    )
 
     def _get_stream_bytes(s0: int, sz: int) -> bytes:
         if sz == 0:

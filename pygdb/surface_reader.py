@@ -122,7 +122,10 @@ class GeoSurface:
         """Export this 3D surface mesh to Wavefront OBJ (zero extra dependencies)."""
         path = Path(out_path)
         verts, tris, norms = self.merged_mesh()
-        lines = [f"# Exported from Geosoft .geosoft_surface ({self.name}) via pygdb", f"o {self.name}"]
+        lines = [
+            f"# Exported from Geosoft .geosoft_surface ({self.name}) via pygdb",
+            f"o {self.name}",
+        ]
         for x, y, z in verts:
             lines.append(f"v {x:.6f} {y:.6f} {z:.6f}")
         for nx, ny, nz in norms:
@@ -196,7 +199,12 @@ class GeoSurfaceFile:
                 verts, tris, _ = surf.merged_mesh()
                 if len(verts) == 0 or len(tris) == 0:
                     continue
-                Surface.create(ws, name=surf.name or surf.guid, vertices=verts, cells=tris.astype(np.uint32))
+                Surface.create(
+                    ws,
+                    name=surf.name or surf.guid,
+                    vertices=verts,
+                    cells=tris.astype(np.uint32),
+                )
         return path
 
 
@@ -204,7 +212,9 @@ def _read_guid(buf: bytes, off: int) -> str:
     return str(uuid.UUID(bytes_le=buf[off : off + 16]))
 
 
-def _unwrap_tlv_members(buf: bytes, expected_tag: str | None = None) -> tuple[str, list[bytes]]:
+def _unwrap_tlv_members(
+    buf: bytes, expected_tag: str | None = None
+) -> tuple[str, list[bytes]]:
     magic, grp_len, _ver, tag, _leg = _read_tlv_header(buf, 0, len(buf))
     if magic != TLV_GROUP_MAGIC:
         raise ValueError(f"Expected TLV group magic 0x0FF000FF, got {magic:#x}")
@@ -217,7 +227,9 @@ def _unwrap_tlv_members(buf: bytes, expected_tag: str | None = None) -> tuple[st
     while pos < end:
         cmagic, clen, _cv, _ct, _cl = _read_tlv_header(buf, pos, end)
         if cmagic != TLV_CHUNK_MAGIC:
-            raise ValueError(f"Expected TLV member magic 0x1EE100FF at {pos:#x}, got {cmagic:#x}")
+            raise ValueError(
+                f"Expected TLV member magic 0x1EE100FF at {pos:#x}, got {cmagic:#x}"
+            )
         pos += 32
         members.append(buf[pos : pos + clen])
         pos += clen
@@ -261,7 +273,9 @@ def _parse_geoprops(buf: bytes) -> dict[str, Any]:
             val = (r, g, b, a)
             pos += 4
         else:
-            _warn(f"Unknown GEOPROPS value type {vtype} for key {key!r}; stopping property scan")
+            _warn(
+                f"Unknown GEOPROPS value type {vtype} for key {key!r}; stopping property scan"
+            )
             break
         props[key] = val
     return props
@@ -278,11 +292,17 @@ def _parse_geosurface_geometry(buf: bytes) -> tuple[GeoSurfaceComponent, ...]:
     pos = 12
     comps: list[GeoSurfaceComponent] = []
     for _ in range(n_comp):
-        csent, cver, cflags, cid, area_raw, vol_raw, n_verts = struct.unpack_from("<4I2dI", m, pos)
+        csent, cver, cflags, cid, area_raw, vol_raw, n_verts = struct.unpack_from(
+            "<4I2dI", m, pos
+        )
         if csent != VOX_OBJECT_SENTINEL:
-            raise ValueError(f"Unexpected GEOSURFACE component sentinel {csent:#x} at {pos:#x}")
+            raise ValueError(
+                f"Unexpected GEOSURFACE component sentinel {csent:#x} at {pos:#x}"
+            )
         pos += 36
-        v_arr = np.frombuffer(m, dtype="<f8", count=n_verts * 6, offset=pos).reshape(n_verts, 6)
+        v_arr = np.frombuffer(m, dtype="<f8", count=n_verts * 6, offset=pos).reshape(
+            n_verts, 6
+        )
         pos += n_verts * 48
         n_tris = struct.unpack_from("<I", m, pos)[0]
         pos += 4
@@ -312,7 +332,9 @@ def _parse_geosurface_geometry(buf: bytes) -> tuple[GeoSurfaceComponent, ...]:
     return tuple(comps)
 
 
-def read_surface(source: str | Path | bytes, *, source_name: str | None = None) -> GeoSurfaceFile:
+def read_surface(
+    source: str | Path | bytes, *, source_name: str | None = None
+) -> GeoSurfaceFile:
     """Read and parse a Geosoft ``.geosoft_surface`` binary file."""
     if isinstance(source, (bytes, bytearray, memoryview)):
         raw = bytes(source)
@@ -325,7 +347,9 @@ def read_surface(source: str | Path | bytes, *, source_name: str | None = None) 
     try:
         streams = read_ole2_tree(raw)
     except Ole2ContainerError as exc:
-        raise ValueError(f"Not a valid .geosoft_surface OLE2 file ({name}): {exc}") from exc
+        raise ValueError(
+            f"Not a valid .geosoft_surface OLE2 file ({name}): {exc}"
+        ) from exc
 
     if "info" not in streams:
         raise ValueError(f"Missing 'info' stream in .geosoft_surface file ({name})")
@@ -347,11 +371,19 @@ def read_surface(source: str | Path | bytes, *, source_name: str | None = None) 
             _warn(f"Could not parse IPJ CRS in {name}: {exc}")
 
     # Match OLE2 truncated 31-char storage names `{xxxxxxxx-...~1` to full GUIDs by prefix
-    folders = sorted({k.split("/")[1] for k in streams if k.startswith("surfaces/") and k.count("/") >= 2})
+    folders = sorted(
+        {
+            k.split("/")[1]
+            for k in streams
+            if k.startswith("surfaces/") and k.count("/") >= 2
+        }
+    )
     guid_by_folder: dict[str, str] = {}
     for fld in folders:
         prefix = fld.split("~")[0].lstrip("{").lower()
-        match = next((g for g in surface_guids if g.lower().startswith(prefix)), fld.strip("{}"))
+        match = next(
+            (g for g in surface_guids if g.lower().startswith(prefix)), fld.strip("{}")
+        )
         guid_by_folder[fld] = match
 
     # Preserve declared order from GEOSURFACEFILE info where possible
@@ -374,9 +406,15 @@ def read_surface(source: str | Path | bytes, *, source_name: str | None = None) 
                 name=str(props.get("Name") or guid_by_folder[fld]),
                 surface_type=str(props.get("Type") or ""),
                 source_name=str(props.get("SourceName") or ""),
-                iso_value=props.get("SecondarySourceMeasure") if isinstance(props.get("SecondarySourceMeasure"), float) else None,
-                color_rgba=color if isinstance(color, tuple) and len(color) == 4 else None,
-                transparency=props.get("DefaultTransparency") if isinstance(props.get("DefaultTransparency"), float) else None,
+                iso_value=props.get("SecondarySourceMeasure")
+                if isinstance(props.get("SecondarySourceMeasure"), float)
+                else None,
+                color_rgba=color
+                if isinstance(color, tuple) and len(color) == 4
+                else None,
+                transparency=props.get("DefaultTransparency")
+                if isinstance(props.get("DefaultTransparency"), float)
+                else None,
                 properties=props,
                 components=comps,
             )

@@ -32,13 +32,17 @@ def _build_ole2_tree(files: dict[str, bytes]) -> bytes:
     sec_size = 512
     # Build tree of directories & streams
     # Node: [otype (5=root, 1=stor, 2=stream), name, children_dict_or_bytes, left, right, child, start_sec, size]
-    nodes: list[list] = [[5, "Root Entry", {}, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFE, 0]]
+    nodes: list[list] = [
+        [5, "Root Entry", {}, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFE, 0]
+    ]
 
     def _get_or_create_dir(parent_idx: int, name: str) -> int:
         children = nodes[parent_idx][2]
         if name not in children:
             idx = len(nodes)
-            nodes.append([1, name, {}, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFE, 0])
+            nodes.append(
+                [1, name, {}, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFE, 0]
+            )
             children[name] = idx
         return children[name]
 
@@ -48,7 +52,18 @@ def _build_ole2_tree(files: dict[str, bytes]) -> bytes:
         for dname in parts[:-1]:
             cur = _get_or_create_dir(cur, dname)
         idx = len(nodes)
-        nodes.append([2, parts[-1], payload, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFE, len(payload)])
+        nodes.append(
+            [
+                2,
+                parts[-1],
+                payload,
+                0xFFFFFFFF,
+                0xFFFFFFFF,
+                0xFFFFFFFF,
+                0xFFFFFFFE,
+                len(payload),
+            ]
+        )
         nodes[cur][2][parts[-1]] = idx
 
     # Link siblings as simple right-leaning binary tree under each storage
@@ -123,7 +138,12 @@ def _build_ole2_tree(files: dict[str, bytes]) -> bytes:
     struct.pack_into("<I", hdr, 60, 0xFFFFFFFE)
     struct.pack_into("<I", hdr, 68, 0xFFFFFFFE)
     for i in range(109):
-        struct.pack_into("<I", hdr, 76 + i * 4, fat_sec_ids[i] if i < len(fat_sec_ids) else 0xFFFFFFFF)
+        struct.pack_into(
+            "<I",
+            hdr,
+            76 + i * 4,
+            fat_sec_ids[i] if i < len(fat_sec_ids) else 0xFFFFFFFF,
+        )
 
     return bytes(hdr) + b"".join(sec_chunks)
 
@@ -131,18 +151,28 @@ def _build_ole2_tree(files: dict[str, bytes]) -> bytes:
 def _tlv_wrap(group_tag: str, members: list[bytes]) -> bytes:
     body = bytearray()
     for m in members:
-        body.extend(struct.pack("<IQII12s", TLV_CHUNK_MAGIC, len(m), 1, 0, b"\x00" * 12))
+        body.extend(
+            struct.pack("<IQII12s", TLV_CHUNK_MAGIC, len(m), 1, 0, b"\x00" * 12)
+        )
         body.extend(m)
     tag16 = group_tag.encode("ascii").ljust(16, b"\x00")[:16]
-    return struct.pack("<IQII", TLV_GROUP_MAGIC, len(body), 1, 0)[:16] + tag16 + bytes(body)
+    return (
+        struct.pack("<IQII", TLV_GROUP_MAGIC, len(body), 1, 0)[:16]
+        + tag16
+        + bytes(body)
+    )
 
 
 def _build_reg(kv: dict[str, str], stride: int = 256) -> bytes:
     buf = bytearray()
     buf.extend(struct.pack("<I4s2I", VOX_OBJECT_SENTINEL, b"REG ", 2, 1))
-    buf.extend(struct.pack("<I4sIiI", VOX_OBJECT_SENTINEL, b"VV  ", 0, -stride, len(kv)))
+    buf.extend(
+        struct.pack("<I4sIiI", VOX_OBJECT_SENTINEL, b"VV  ", 0, -stride, len(kv))
+    )
     for k, v in kv.items():
-        slot = (k.encode("latin1") + b"\x00" + v.encode("latin1") + b"\x00").ljust(stride, b"\x00")[:stride]
+        slot = (k.encode("latin1") + b"\x00" + v.encode("latin1") + b"\x00").ljust(
+            stride, b"\x00"
+        )[:stride]
         buf.extend(slot)
     return _tlv_wrap("REG", [bytes(buf)])
 
@@ -151,11 +181,17 @@ def _build_synthetic_surface() -> bytes:
     file_guid = uuid.UUID("11111111-2222-3333-4444-555555555555")
     surf_guid = uuid.UUID("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
 
-    info_m0 = struct.pack("<2I", VOX_OBJECT_SENTINEL, 0) + file_guid.bytes_le + struct.pack("<I", 1) + surf_guid.bytes_le
+    info_m0 = (
+        struct.pack("<2I", VOX_OBJECT_SENTINEL, 0)
+        + file_guid.bytes_le
+        + struct.pack("<I", 1)
+        + surf_guid.bytes_le
+    )
     info_bytes = _tlv_wrap("GEOSURFACEFILE", [info_m0])
 
     # GEOPROPS
     props = bytearray(struct.pack("<3I", VOX_OBJECT_SENTINEL, 0, 5))
+
     def _add_prop(k: str, t: int, raw: bytes) -> None:
         kb = k.encode("utf-8")
         props.extend(struct.pack("<I", len(kb)) + kb + struct.pack("<I", t) + raw)
@@ -163,14 +199,18 @@ def _build_synthetic_surface() -> bytes:
     _add_prop("Name", 7, struct.pack("<I", 15) + b"Isosurface 0.01")
     _add_prop("Type", 7, struct.pack("<I", 10) + b"ISOSURFACE")
     _add_prop("SecondarySourceMeasure", 5, struct.pack("<d", 0.01))
-    _add_prop("DefaultColour", 9, bytes([255, 0, 0, 255]))  # A=255, B=0, G=0, R=255 -> Red
+    _add_prop(
+        "DefaultColour", 9, bytes([255, 0, 0, 255])
+    )  # A=255, B=0, G=0, R=255 -> Red
     _add_prop("DefaultTransparency", 5, struct.pack("<d", 0.5))
     props.extend(b"\x00\x00\x00\x00")
     props_bytes = _tlv_wrap("GEOPROPS", [bytes(props)])
 
     # GEOSURFACE geometry: 1 triangle on Z=100
     geom = bytearray(struct.pack("<3I", VOX_OBJECT_SENTINEL, 1, 1))
-    geom.extend(struct.pack("<4I2dI", VOX_OBJECT_SENTINEL, 0, 0, 0xFFFFFFFF, 0.5, -1.0e32, 3))
+    geom.extend(
+        struct.pack("<4I2dI", VOX_OBJECT_SENTINEL, 0, 0, 0xFFFFFFFF, 0.5, -1.0e32, 3)
+    )
     for x, y, z in [(0.0, 0.0, 100.0), (1.0, 0.0, 100.0), (0.0, 1.0, 100.0)]:
         geom.extend(struct.pack("<6d", x, y, z, 0.0, 0.0, 1.0))
     geom.extend(struct.pack("<I", 1))
@@ -191,7 +231,9 @@ def _build_synthetic_surface() -> bytes:
 def _build_synthetic_grd() -> bytes:
     """Minimal uncompressed 2x2 float32 Geosoft GRD v2 file (SF=2 = float)."""
     hdr = bytearray(512)
-    struct.pack_into("<5i", hdr, 0, 4, 2, 2, 2, 1)  # ES=4, SF=2 (float), NE=2, NV=2, KX=1
+    struct.pack_into(
+        "<5i", hdr, 0, 4, 2, 2, 2, 1
+    )  # ES=4, SF=2 (float), NE=2, NV=2, KX=1
     struct.pack_into("<7d", hdr, 20, 10.0, 10.0, 500000.0, 6000000.0, 0.0, 0.0, 1.0)
     data = struct.pack("<4f", 10.0, 20.0, 30.0, 40.0)
     return bytes(hdr) + data
@@ -207,19 +249,52 @@ def _build_synthetic_map() -> bytes:
 
     contour_stream = bytearray()
     contour_stream.extend(_fix_op(0x5E, struct.pack("<d", 55000.0)))
-    contour_stream.extend(_var_op(0xF5, 0x81, struct.pack("<4d", 500000.0, 6000000.0, 500100.0, 6000100.0)))
-    contour_stream.extend(_var_op(0xF6, 0x81, struct.pack("<6d", 0.0, 0.0, 10.0, 0.0, 10.0, 10.0)))
-    contour_stream.extend(_var_op(0x30, 0x82, struct.pack("<2d", 500050.0, 6000050.0) + b"\xef\xbb\xbf55000\x00"))
+    contour_stream.extend(
+        _var_op(
+            0xF5, 0x81, struct.pack("<4d", 500000.0, 6000000.0, 500100.0, 6000100.0)
+        )
+    )
+    contour_stream.extend(
+        _var_op(0xF6, 0x81, struct.pack("<6d", 0.0, 0.0, 10.0, 0.0, 10.0, 10.0))
+    )
+    contour_stream.extend(
+        _var_op(
+            0x30,
+            0x82,
+            struct.pack("<2d", 500050.0, 6000050.0) + b"\xef\xbb\xbf55000\x00",
+        )
+    )
     contour_stream.extend(b"\x00\x00STALE_SLACK_BYTES")
 
     # Build 3D group stream with 3D polyline (0x20/0x83), 3D point (0x34/0x83), and VECTOR3D (0x66/0x82)
-    vv_pos = _tlv_wrap("VV", [struct.pack("<I4sIiI", VOX_OBJECT_SENTINEL, b"VV  ", 0, 10, 1) + struct.pack("<3f", 1.0, 2.0, 3.0)])
-    vv_vec = _tlv_wrap("VV", [struct.pack("<I4sIiI", VOX_OBJECT_SENTINEL, b"VV  ", 0, 10, 1) + struct.pack("<3f", 0.1, 0.2, 0.3)])
-    v3_m0 = struct.pack("<I4s", VOX_OBJECT_SENTINEL, b"3TCV") + b"\x00" * (0x10E - 8) + vv_pos + vv_vec
-    v3_tlv = _tlv_wrap("VECTOR3D", [v3_m0, b"test.geosoft_vectorvoxel\x00", _build_reg({"SRC": "MVI"})])
+    vv_pos = _tlv_wrap(
+        "VV",
+        [
+            struct.pack("<I4sIiI", VOX_OBJECT_SENTINEL, b"VV  ", 0, 10, 1)
+            + struct.pack("<3f", 1.0, 2.0, 3.0)
+        ],
+    )
+    vv_vec = _tlv_wrap(
+        "VV",
+        [
+            struct.pack("<I4sIiI", VOX_OBJECT_SENTINEL, b"VV  ", 0, 10, 1)
+            + struct.pack("<3f", 0.1, 0.2, 0.3)
+        ],
+    )
+    v3_m0 = (
+        struct.pack("<I4s", VOX_OBJECT_SENTINEL, b"3TCV")
+        + b"\x00" * (0x10E - 8)
+        + vv_pos
+        + vv_vec
+    )
+    v3_tlv = _tlv_wrap(
+        "VECTOR3D", [v3_m0, b"test.geosoft_vectorvoxel\x00", _build_reg({"SRC": "MVI"})]
+    )
 
     grp3d = bytearray()
-    grp3d.extend(_var_op(0x20, 0x83, struct.pack("<I6d", 2, 1.0, 2.0, -10.0, 1.0, 2.0, -50.0)))
+    grp3d.extend(
+        _var_op(0x20, 0x83, struct.pack("<I6d", 2, 1.0, 2.0, -10.0, 1.0, 2.0, -50.0))
+    )
     grp3d.extend(_var_op(0x34, 0x83, struct.pack("<4d", 5.0, 6.0, 7.0, 42.0)))
     grp3d.extend(_var_op(0x66, 0x82, v3_tlv))
     grp3d.extend(b"\x00\x00")

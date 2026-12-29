@@ -144,7 +144,9 @@ class MapView:
         for g in self.groups:
             if g.name == name or g.name.lower() == name.lower():
                 return g
-        raise KeyError(f"Group {name!r} not found in view {self.name!r} (available: {self.group_names})")
+        raise KeyError(
+            f"Group {name!r} not found in view {self.name!r} (available: {self.group_names})"
+        )
 
 
 @dataclass(frozen=True)
@@ -195,21 +197,32 @@ class GeosoftMap:
             view = self.get_view(view_name)
         else:
             names_lower = {v.name.lower(): v for v in self.views}
-            view = names_lower.get("data") or names_lower.get("3d") or (self.views[0] if self.views else None)
+            view = (
+                names_lower.get("data")
+                or names_lower.get("3d")
+                or (self.views[0] if self.views else None)
+            )
             if view is None:
                 raise ValueError(f"No views available in {self.source_name}")
 
         features: list[dict[str, Any]] = []
         for g in view.groups:
             for pl in g.polylines_2d:
-                props: dict[str, Any] = {"view": view.name, "group": g.name, "kind": "polyline_2d"}
+                props: dict[str, Any] = {
+                    "view": view.name,
+                    "group": g.name,
+                    "kind": "polyline_2d",
+                }
                 if pl.z_value is not None:
                     props["z_value"] = pl.z_value
                 features.append(
                     {
                         "type": "Feature",
                         "properties": props,
-                        "geometry": {"type": "LineString", "coordinates": pl.coords.tolist()},
+                        "geometry": {
+                            "type": "LineString",
+                            "coordinates": pl.coords.tolist(),
+                        },
                     }
                 )
             for poly in g.polygons_2d:
@@ -223,15 +236,27 @@ class GeosoftMap:
                         pts.append(pts[0])
                     rings_list.append(pts)
                 if len(rings_list) == 1:
-                    geom: dict[str, Any] = {"type": "Polygon", "coordinates": rings_list}
+                    geom: dict[str, Any] = {
+                        "type": "Polygon",
+                        "coordinates": rings_list,
+                    }
                 else:
-                    geom = {"type": "MultiPolygon", "coordinates": [[r] for r in rings_list]}
-                features.append({"type": "Feature", "properties": props, "geometry": geom})
+                    geom = {
+                        "type": "MultiPolygon",
+                        "coordinates": [[r] for r in rings_list],
+                    }
+                features.append(
+                    {"type": "Feature", "properties": props, "geometry": geom}
+                )
             for pl3 in g.polylines_3d:
                 features.append(
                     {
                         "type": "Feature",
-                        "properties": {"view": view.name, "group": g.name, "kind": "polyline_3d"},
+                        "properties": {
+                            "view": view.name,
+                            "group": g.name,
+                            "kind": "polyline_3d",
+                        },
                         "geometry": {"type": "LineString", "coordinates": pl3.tolist()},
                     }
                 )
@@ -239,15 +264,32 @@ class GeosoftMap:
                 features.append(
                     {
                         "type": "Feature",
-                        "properties": {"view": view.name, "group": g.name, "kind": "point_3d", "value": float(row[3])},
-                        "geometry": {"type": "Point", "coordinates": [float(row[0]), float(row[1]), float(row[2])]},
+                        "properties": {
+                            "view": view.name,
+                            "group": g.name,
+                            "kind": "point_3d",
+                            "value": float(row[3]),
+                        },
+                        "geometry": {
+                            "type": "Point",
+                            "coordinates": [
+                                float(row[0]),
+                                float(row[1]),
+                                float(row[2]),
+                            ],
+                        },
                     }
                 )
             for lbl in g.text_labels:
                 features.append(
                     {
                         "type": "Feature",
-                        "properties": {"view": view.name, "group": g.name, "kind": "label", "text": lbl.text},
+                        "properties": {
+                            "view": view.name,
+                            "group": g.name,
+                            "kind": "label",
+                            "text": lbl.text,
+                        },
                         "geometry": {"type": "Point", "coordinates": [lbl.x, lbl.y]},
                     }
                 )
@@ -317,7 +359,10 @@ def _parse_vector3d(buf: bytes) -> MapVector3D | None:
     if gname != "VECTOR3D" or not mems:
         return None
     m0 = mems[0]
-    if len(m0) < 0x110 or struct.unpack_from("<I4s", m0, 0) != (VOX_OBJECT_SENTINEL, b"3TCV"):
+    if len(m0) < 0x110 or struct.unpack_from("<I4s", m0, 0) != (
+        VOX_OBJECT_SENTINEL,
+        b"3TCV",
+    ):
         return None
 
     # Locate embedded VV TLV groups carrying GS_FLOAT3D (positions, then vectors)
@@ -334,8 +379,17 @@ def _parse_vector3d(buf: bytes) -> MapVector3D | None:
             if smems and len(smems[0]) >= 20:
                 s0 = smems[0]
                 vs, vtag, _vfl, gs_type, cnt = struct.unpack_from("<I4sIiI", s0, 0)
-                if vs == VOX_OBJECT_SENTINEL and vtag == b"VV  " and gs_type == 10 and 20 + cnt * 12 <= len(s0):
-                    arr = np.frombuffer(s0, dtype="<f4", count=cnt * 3, offset=20).reshape(cnt, 3).copy()
+                if (
+                    vs == VOX_OBJECT_SENTINEL
+                    and vtag == b"VV  "
+                    and gs_type == 10
+                    and 20 + cnt * 12 <= len(s0)
+                ):
+                    arr = (
+                        np.frombuffer(s0, dtype="<f4", count=cnt * 3, offset=20)
+                        .reshape(cnt, 3)
+                        .copy()
+                    )
                     vv_arrays.append(arr)
         pos += 32 + glen
         nxt = m0.find(b"\xff\x00\xf0\x0f", pos)
@@ -343,9 +397,15 @@ def _parse_vector3d(buf: bytes) -> MapVector3D | None:
 
     if len(vv_arrays) < 2:
         return None
-    src_vox = mems[1].split(b"\x00", 1)[0].decode("latin1", errors="replace") if len(mems) > 1 else ""
+    src_vox = (
+        mems[1].split(b"\x00", 1)[0].decode("latin1", errors="replace")
+        if len(mems) > 1
+        else ""
+    )
     reg = _parse_reg_stream(mems[2]) if len(mems) > 2 else {}
-    return MapVector3D(source_voxel=src_vox, positions=vv_arrays[0], vectors=vv_arrays[1], reg=reg)
+    return MapVector3D(
+        source_voxel=src_vox, positions=vv_arrays[0], vectors=vv_arrays[1], reg=reg
+    )
 
 
 def _parse_mview_group(name: str, buf: bytes) -> MapVectorGroup:
@@ -369,11 +429,15 @@ def _parse_mview_group(name: str, buf: bytes) -> MapVectorGroup:
             break  # MVIEW end-of-group terminator
         if fl & 0x80:
             if pos + 6 > n:
-                _warn(f"Truncated variable opcode ({op:#x}, {fl:#x}) in group {name!r} at {pos:#x}")
+                _warn(
+                    f"Truncated variable opcode ({op:#x}, {fl:#x}) in group {name!r} at {pos:#x}"
+                )
                 break
             plen = struct.unpack_from("<I", buf, pos + 2)[0]
             if pos + 6 + plen > n:
-                _warn(f"Variable opcode ({op:#x}, {fl:#x}) length {plen} overflows group {name!r}")
+                _warn(
+                    f"Variable opcode ({op:#x}, {fl:#x}) length {plen} overflows group {name!r}"
+                )
                 break
             pay = buf[pos + 6 : pos + 6 + plen]
             pos += 6 + plen
@@ -383,7 +447,9 @@ def _parse_mview_group(name: str, buf: bytes) -> MapVectorGroup:
             pay = buf[pos + 2 : pos + 10]
             pos += 10
         else:
-            _warn(f"Unknown MVIEW opcode flags ({op:#x}, {fl:#x}) in group {name!r} at {pos:#x}")
+            _warn(
+                f"Unknown MVIEW opcode flags ({op:#x}, {fl:#x}) in group {name!r} at {pos:#x}"
+            )
             break
 
         # Decode geometry & metadata opcodes
@@ -391,7 +457,12 @@ def _parse_mview_group(name: str, buf: bytes) -> MapVectorGroup:
             cur_z = struct.unpack_from("<d", pay, 0)[0]
         elif op == 0xF4 and fl == 0x81 and len(pay) == 32:
             x0, y0, x1, y1 = struct.unpack_from("<4d", pay, 0)
-            polylines_2d.append(MapPolyline2D(coords=np.array([[x0, y0], [x1, y1]], dtype=np.float64), z_value=cur_z))
+            polylines_2d.append(
+                MapPolyline2D(
+                    coords=np.array([[x0, y0], [x1, y1]], dtype=np.float64),
+                    z_value=cur_z,
+                )
+            )
         elif op == 0xF5 and fl == 0x81 and len(pay) >= 16 and len(pay) % 16 == 0:
             pts = np.frombuffer(pay, dtype="<f8").reshape(-1, 2).copy()
             polylines_2d.append(MapPolyline2D(coords=pts, z_value=cur_z, closed=False))
@@ -400,7 +471,9 @@ def _parse_mview_group(name: str, buf: bytes) -> MapVectorGroup:
             polygons_2d.append(MapPolygon2D(rings=(pts,), z_value=cur_z))
         elif op == 0xF7 and fl == 0x81 and len(pay) == 32:
             x0, y0, x1, y1 = struct.unpack_from("<4d", pay, 0)
-            rect = np.array([[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]], dtype=np.float64)
+            rect = np.array(
+                [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]], dtype=np.float64
+            )
             polygons_2d.append(MapPolygon2D(rings=(rect,), z_value=cur_z))
         elif op == 0xF9 and fl == 0x81 and len(pay) >= 32 and len(pay) % 32 == 0:
             segs = np.frombuffer(pay, dtype="<f8").reshape(-1, 2, 2).copy()
@@ -411,7 +484,9 @@ def _parse_mview_group(name: str, buf: bytes) -> MapVectorGroup:
             hdr_sz = 8 + 4 * n_rings
             if hdr_sz + n_total * 16 <= len(pay):
                 counts = struct.unpack_from(f"<{n_rings}I", pay, 8)
-                all_xy = np.frombuffer(pay, dtype="<f8", count=n_total * 2, offset=hdr_sz).reshape(n_total, 2)
+                all_xy = np.frombuffer(
+                    pay, dtype="<f8", count=n_total * 2, offset=hdr_sz
+                ).reshape(n_total, 2)
                 rings: list[np.ndarray] = []
                 idx = 0
                 for cnt in counts:
@@ -429,13 +504,22 @@ def _parse_mview_group(name: str, buf: bytes) -> MapVectorGroup:
         elif op == 0x20 and fl == 0x83 and len(pay) >= 4:
             n_pts = struct.unpack_from("<I", pay, 0)[0]
             if 4 + n_pts * 24 <= len(pay):
-                pts3 = np.frombuffer(pay, dtype="<f8", count=n_pts * 3, offset=4).reshape(n_pts, 3).copy()
+                pts3 = (
+                    np.frombuffer(pay, dtype="<f8", count=n_pts * 3, offset=4)
+                    .reshape(n_pts, 3)
+                    .copy()
+                )
                 polylines_3d.append(pts3)
         elif op == 0x34 and fl == 0x83 and len(pay) == 32:
             points_3d.append(struct.unpack_from("<4d", pay, 0))
         elif op == 0x86 and fl == 0x81 and len(pay) == 72:
             plane_xforms.append(struct.unpack_from("<9d", pay, 0))
-        elif op in (0x58, 0x61, 0x63, 0x66) and fl == 0x82 and len(pay) >= 32 and pay[:4] == b"\xff\x00\xf0\x0f":
+        elif (
+            op in (0x58, 0x61, 0x63, 0x66)
+            and fl == 0x82
+            and len(pay) >= 32
+            and pay[:4] == b"\xff\x00\xf0\x0f"
+        ):
             tname = pay[16:32].rstrip(b"\x00").decode("ascii", errors="replace")
             embedded_objs.append(tname)
             if op == 0x66 and tname == "VECTOR3D":
@@ -443,7 +527,11 @@ def _parse_mview_group(name: str, buf: bytes) -> MapVectorGroup:
                 if v3 is not None:
                     vectors_3d.append(v3)
 
-    pts3_arr = np.asarray(points_3d, dtype=np.float64) if points_3d else np.empty((0, 4), dtype=np.float64)
+    pts3_arr = (
+        np.asarray(points_3d, dtype=np.float64)
+        if points_3d
+        else np.empty((0, 4), dtype=np.float64)
+    )
     return MapVectorGroup(
         name=name,
         polylines_2d=tuple(polylines_2d),
@@ -471,7 +559,11 @@ def _try_parse_packed_grd(stream_name: str, raw: bytes) -> PackedGrid | None:
             tmp_path = tf.name
         hdr, vals = read_grd(tmp_path)
         arr = np.asarray(vals, dtype=np.float64)
-        if hdr.shape_v > 0 and hdr.shape_e > 0 and arr.size == hdr.shape_v * hdr.shape_e:
+        if (
+            hdr.shape_v > 0
+            and hdr.shape_e > 0
+            and arr.size == hdr.shape_v * hdr.shape_e
+        ):
             arr = arr.reshape(hdr.shape_v, hdr.shape_e)
         return PackedGrid(stream_name=stream_name, header=hdr, data=arr)
     except (ValueError, struct.error, OSError):
@@ -484,7 +576,9 @@ def _try_parse_packed_grd(stream_name: str, raw: bytes) -> PackedGrid | None:
                 pass
 
 
-def read_map(source: str | Path | bytes, *, source_name: str | None = None) -> GeosoftMap:
+def read_map(
+    source: str | Path | bytes, *, source_name: str | None = None
+) -> GeosoftMap:
     """Read and parse a Geosoft `.map` or `.geosoft_3dv` binary container."""
     if isinstance(source, (bytes, bytearray, memoryview)):
         raw = bytes(source)
@@ -497,21 +591,35 @@ def read_map(source: str | Path | bytes, *, source_name: str | None = None) -> G
     try:
         streams = read_ole2_tree(raw)
     except Ole2ContainerError as exc:
-        raise ValueError(f"Not a valid Geosoft .map/.geosoft_3dv OLE2 file ({name}): {exc}") from exc
+        raise ValueError(
+            f"Not a valid Geosoft .map/.geosoft_3dv OLE2 file ({name}): {exc}"
+        ) from exc
 
     info = streams.get("info", b"")
     if len(info) < 4 or info[:4] != b"MAP\x1a":
-        raise ValueError(f"Missing Geosoft MAP\\x1a info header in {name} (got {info[:8]!r})")
+        raise ValueError(
+            f"Missing Geosoft MAP\\x1a info header in {name} (got {info[:8]!r})"
+        )
 
     root_reg = _parse_reg_stream(streams["reg"]) if "reg" in streams else {}
 
     # Discover all views under `views/<view_name>/`
-    view_names = sorted({k.split("/")[1] for k in streams if k.startswith("views/") and k.count("/") >= 2})
+    view_names = sorted(
+        {
+            k.split("/")[1]
+            for k in streams
+            if k.startswith("views/") and k.count("/") >= 2
+        }
+    )
     views: list[MapView] = []
     is_3d = False
     for vname in view_names:
         prefix = f"views/{vname}/"
-        if vname.lower() == "3d" or f"{prefix} viewdata /_3dn" in streams or f"{prefix} viewdata /view3d_tree" in streams:
+        if (
+            vname.lower() == "3d"
+            or f"{prefix} viewdata /_3dn" in streams
+            or f"{prefix} viewdata /view3d_tree" in streams
+        ):
             is_3d = True
 
         crs: ProjectionParameters | None = None
@@ -530,7 +638,12 @@ def read_map(source: str | Path | bytes, *, source_name: str | None = None) -> G
             if not k.startswith(prefix):
                 continue
             rest = k[len(prefix) :]
-            if "/" in rest or rest == vname or rest == "___~___" or rest.startswith("_____temp"):
+            if (
+                "/" in rest
+                or rest == vname
+                or rest == "___~___"
+                or rest.startswith("_____temp")
+            ):
                 continue
             groups.append(_parse_mview_group(rest, b))
         views.append(MapView(name=vname, crs=crs, reg=vreg, groups=tuple(groups)))
