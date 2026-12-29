@@ -177,7 +177,7 @@ def _build_reg(kv: dict[str, str], stride: int = 256) -> bytes:
     return _tlv_wrap("REG", [bytes(buf)])
 
 
-def _build_synthetic_surface() -> bytes:
+def _build_synthetic_surface(*, zero_normal_on_last_vertex: bool = False) -> bytes:
     file_guid = uuid.UUID("11111111-2222-3333-4444-555555555555")
     surf_guid = uuid.UUID("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
 
@@ -211,8 +211,11 @@ def _build_synthetic_surface() -> bytes:
     geom.extend(
         struct.pack("<4I2dI", VOX_OBJECT_SENTINEL, 0, 0, 0xFFFFFFFF, 0.5, -1.0e32, 3)
     )
-    for x, y, z in [(0.0, 0.0, 100.0), (1.0, 0.0, 100.0), (0.0, 1.0, 100.0)]:
-        geom.extend(struct.pack("<6d", x, y, z, 0.0, 0.0, 1.0))
+    for i, (x, y, z) in enumerate(
+        [(0.0, 0.0, 100.0), (1.0, 0.0, 100.0), (0.0, 1.0, 100.0)]
+    ):
+        nz = 0.0 if zero_normal_on_last_vertex and i == 2 else 1.0
+        geom.extend(struct.pack("<6d", x, y, z, 0.0, 0.0, nz))
     geom.extend(struct.pack("<I", 1))
     geom.extend(struct.pack("<3I3d", 0, 1, 2, 0.0, 0.0, 1.0))
     geom.extend(struct.pack("<2Id", VOX_OBJECT_SENTINEL, 0, -1.0e32))
@@ -397,3 +400,38 @@ def test_read_map_and_3dv_and_exports(tmp_path: Path) -> None:
     assert len(fc["features"]) == 3
     extracted = gm.extract_packed_files(tmp_path / "packed")
     assert len(extracted) == 1 and extracted[0].name == "mag.grd"
+
+
+def test_a_surface_with_a_zero_length_vertex_normal_reads_and_exports(
+    tmp_path: Path,
+) -> None:
+    """
+    Real surfaces have a few vertices whose stored normal has zero length (15
+    of 1.8 million over ten public files). They read as stored, with no
+    warning, and the exports do not choke on them.
+    """
+    import warnings
+
+    raw = _build_synthetic_surface(zero_normal_on_last_vertex=True)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        s = read_surface(raw).surfaces[0]
+        verts, tris, norms = s.merged_mesh()
+        s.to_obj(tmp_path / "z.obj")
+        s.to_ply(tmp_path / "z.ply")
+    assert norms[2].tolist() == [0.0, 0.0, 0.0]
+    assert norms[:2].tolist() == [[0.0, 0.0, 1.0], [0.0, 0.0, 1.0]]
+    assert np.isfinite(norms).all()
+
+
+def test_a_map_in_another_container_is_rejected_clearly() -> None:
+    """
+    Twenty `.map` files in one public delivery start `00 0a 0e 15 0e 16 1b a2`
+    and are not OLE2 compound files. The reader says so, rather than failing
+    deeper in.
+    """
+    other = b"\x00\x0a\x0e\x15\x0e\x16\x1b\xa2" + bytes(1024)
+    with pytest.raises(ValueError, match="OLE2"):
+        read_map(other, source_name="other.map")
+    with pytest.raises(ValueError, match="OLE2"):
+        read_surface(other, source_name="other.geosoft_surface")
