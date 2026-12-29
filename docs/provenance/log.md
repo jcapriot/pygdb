@@ -4673,15 +4673,16 @@ The registry does hold the array display settings (`PROFILE_*_WINDOW`,
 it documented before. `+92` = 4 is on 31 latitude and longitude channels.
 Dead end: `+86` as protection (three values) or as array base type.
 
-## Session 27 -- Sibling 3D voxel formats: `.geosoft_voxel` and `.geosoft_vectorvoxel` (2026-12-24)
+## Session 28 -- Sibling 3D voxel formats: `.geosoft_voxel` and `.geosoft_vectorvoxel` (2026-12-24)
 
-Reverse-engineered Geosoft's `.geosoft_voxel` (3D scalar) and
-`.geosoft_vectorvoxel` (3D vector) binary formats from scratch against 16
+Worked out Geosoft's `.geosoft_voxel` (3D scalar) and
+`.geosoft_vectorvoxel` (3D vector) binary formats clean-room, from public
+data files alone, against 16
 real public files from Quebec (MERN EXAMINE `GM70180`, `GM70792`) and
 Newfoundland & Labrador (GeoFiles `012A1382`, `012I0336`, `013K0376`),
 spanning 2008--2023, using paired public UBC-GIF `.msh`/`.mod` models and
 paired scalar component voxels (`Susc_X`/`Susc_Y`/`Susc_Z`) as independent
-ground-truth witnesses (notes §10, spec §14).
+ground-truth witnesses (notes §14, spec §14).
 
 - **Framing & tile layout:** Confirmed both formats use the same 32-byte
   `0x0FF000FF` (`GROUP`) / `0x1EE100FF` (`CHUNK`) TLV container seen in

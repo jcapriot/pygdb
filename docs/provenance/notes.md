@@ -5443,7 +5443,7 @@ readable content is still not fully mapped.
 
 ---
 
-## 10. Sibling 3D formats: `.geosoft_voxel` and `.geosoft_vectorvoxel`
+## 14. Sibling 3D formats: `.geosoft_voxel` and `.geosoft_vectorvoxel`
 
 **[CONFIRMED]** end-to-end across **16 independent real public files**
 (13 `.geosoft_voxel` and 3 `.geosoft_vectorvoxel`) fetched via HTTP

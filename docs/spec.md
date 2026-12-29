@@ -1683,7 +1683,7 @@ Quebec MERN EXAMINE and Newfoundland & Labrador GeoFiles), with **0 B
 EOF remainder** on 16/16 files and bit-exact cross-validation against
 paired public UBC-GIF `.msh`/`.mod` models and scalar component voxels.
 Full derivation and witness measurements live in `provenance/notes.md`
-§10 and `provenance/log.md` Session 27.
+§14 and `provenance/log.md` Session 28.
 
 ### 14.1 Outer TLV framing (32-byte node header) — **[CONFIRMED]**
 
