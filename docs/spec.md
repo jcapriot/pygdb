@@ -242,7 +242,11 @@ Evidence, on all 22 corpus files and the supplied file:
   below or counted in header word 116, in all 31 files. That includes
   `SAMAGEM_CDI`'s two whole channels, `afgrav.gdb`'s 13 single-line
   channels and the supplied file's six. Why a whole channel's data was
-  freed (deleted, rewritten) is not recorded.
+  freed (deleted, rewritten) is not recorded. In 18 of 19 files that have
+  unlisted blobs, every channel with an unlisted blob is also missing from the
+  file's `Display List` (§9, 86 of 91 channels over all 19), which suggests
+  those channels are hidden or replaced ones (**[LIKELY]**, `provenance/notes.md`
+  §6.3k). The converse does not hold.
 - **The `cache` slots are a free list -- [CONFIRMED] identity, [LIKELY]
   purpose.** Entries have the same form, with flag `0x8` or `0xC`. Within
   one file's free list the flag is nearly always uniform. An empty slot is
@@ -1287,7 +1291,7 @@ the same convention as a channel's string type (§3.1).
 | Object | Element type | Element |
 |---|---|---|
 | registries (`__<n>`, `__dbreg`) | `-256` (the "constant" `00 ff ff ff` at `+120`) | `KEY\0value\0` |
-| `Display List` | `-82` (33 objects) or `-130` (15, newer files) | `channel name\0handle\0` |
+| `Display List` | `-82` (33 objects) or `-130` (15, newer files) | `channel name\0handle\0` (a channel missing from it is not displayed, **[LIKELY]**: the vendor API's `CHAN_DISPLAYED` filter, and §2.2) |
 | `Database Extension Objects` (leftover bytes only) | `-256` | -- |
 
 So a registry's `+124` entry count is simply the VV's length. A

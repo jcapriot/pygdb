@@ -10,6 +10,18 @@ from there.
 
 ## [Unreleased]
 
+### Fixed
+
+- A blob whose header says it has no rows (an empty string channel, or a few date,
+  time or inclination channels on some lines) is no longer reported as "likely
+  truncated" by `to_dataframe`, `to_xarray` and `to_geoh5`. A blob that decodes to
+  fewer rows than its nonzero header says still is.
+- `read` on a (line, channel) pair whose blob the directory does not list as live
+  now says so and points at `include_unlisted_blobs=True`, instead of "likely never
+  recorded".
+- `to_geoh5` warns once when the coordinate channels have no listed data on any
+  line, instead of once per line, and says when the cause is unlisted blobs.
+
 ## [0.5.1] - 2026-12-28
 
 ### Fixed
