@@ -57,6 +57,23 @@ def _lzrw1_stored_raw_stream(raw: bytes) -> bytes:
     )
 
 
+def _lzrw1_stored_raw_multi_chunk_stream(raw: bytes, first: int) -> bytes:
+    """
+    A DB_COMP_SPEED stream split over two chunks: `first` bytes in the chunk
+    that carries the 16-byte magic, the rest in a bare continuation chunk
+    (just the 12-byte sub-header, no magic -- docs/spec.md section 7.3).
+    """
+    head, tail = raw[:first], raw[first:]
+    return (
+        CHUNK_MAGIC
+        + struct.pack("<2I", DB_COMP_SPEED, 0)
+        + struct.pack("<2Ii", len(head), len(head) + 12, MARKER_STORED_RAW)
+        + head
+        + struct.pack("<2Ii", len(tail), len(tail) + 12, MARKER_STORED_RAW)
+        + tail
+    )
+
+
 def _build_ipj_group(
     *,
     crs_name: str = "NAD83 / UTM zone 17N",
@@ -223,6 +240,8 @@ def build_synthetic_voxel(
             comp = _zlib_stream(raw_brick)
         elif tile_compressor == "lzrw1_raw":
             comp = _lzrw1_stored_raw_stream(raw_brick)
+        elif tile_compressor == "lzrw1_multi":
+            comp = _lzrw1_stored_raw_multi_chunk_stream(raw_brick, len(raw_brick) // 3)
         elif tile_compressor == "raw":
             comp = CHUNK_MAGIC + struct.pack("<2I", 0, 0) + raw_brick
         else:
@@ -395,6 +414,54 @@ def test_lzrw1_and_uncompressed_tile_streams():
         raw = build_synthetic_voxel(arr, dtype_code=4, tile_compressor=mode)
         vox = read_voxel(raw)
         np.testing.assert_allclose(vox.values, arr)
+
+
+@pytest.mark.parametrize("native", [True, False], ids=["native", "python"])
+def test_a_tile_split_over_several_speed_chunks_decodes_in_full(monkeypatch, native):
+    """
+    Only a blob's first chunk carries the 16-byte magic, and a reader that
+    decodes just that chunk returns a short tile. The pure-Python path used to
+    do exactly that for this call, and nothing flagged it, because the test
+    tiles all fit one chunk.
+    """
+    import warnings
+
+    import pygdb.lzrw1 as lzrw1_module
+
+    if not native:
+        monkeypatch.setattr(lzrw1_module, "_native_ext", None)
+    arr = np.arange(5 * 4 * 3, dtype=np.float32).reshape(5, 4, 3)
+    raw = build_synthetic_voxel(arr, dtype_code=4, tile_compressor="lzrw1_multi")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        vox = read_voxel(raw)
+    np.testing.assert_allclose(vox.values, arr)
+
+
+# A `VOXINFO` -> `ST` member copied from a real file (a public Quebec
+# susceptibility voxel), its 32-byte node header followed by the 108-byte body,
+# with the header's length field cut down to 108 to match. The synthetic voxels
+# above build their stats group with the reader's own constants, so a wrong tag
+# would pass them: the reader once looked for the byte-reversed `  TS` and
+# parsed no stats on any real file.
+_REAL_ST_MEMBER = bytes.fromhex(
+    "ff00e11e6c000000000000000100000000000000000000000000000000000000"
+    "001accff5354202001000000415d030027ef0200000000a04da3dabf000000a0"
+    "4da3dabf000000c09a10e23ff8569c6cc67ef6402c95ce275be1e24002020000"
+    "000000a04da3dabf0000009041625f3f00000000010000000100000000000000"
+    "010000000000000001000000"
+)
+
+
+def test_stats_parse_from_bytes_copied_from_a_real_file():
+    from pygdb.voxel_reader import _parse_st_group
+
+    assert _REAL_ST_MEMBER[36:40] == b"ST  "
+    stats = _parse_st_group(_REAL_ST_MEMBER)
+    assert stats is not None
+    assert (stats.valid_count, stats.dummy_count) == (220481, 192295)
+    assert stats.minimum == pytest.approx(-0.41621723771095276)
+    assert stats.maximum == pytest.approx(0.5645269155502319)
 
 
 def test_corrupt_tile_and_missing_voxinfo_warn_gracefully():
