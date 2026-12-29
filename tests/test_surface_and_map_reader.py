@@ -416,7 +416,7 @@ def test_a_surface_with_a_zero_length_vertex_normal_reads_and_exports(
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         s = read_surface(raw).surfaces[0]
-        verts, tris, norms = s.merged_mesh()
+        _verts, _tris, norms = s.merged_mesh()
         s.to_obj(tmp_path / "z.obj")
         s.to_ply(tmp_path / "z.ply")
     assert norms[2].tolist() == [0.0, 0.0, 0.0]
