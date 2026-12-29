@@ -65,7 +65,7 @@ VOX_PREHEADER_SIZE = 96
 _IPJ_GATE_TAG = b" JPI"
 _IPJ_MEMBER0_SIZE = 560
 _IPJ_DUMMY_FLOAT = -1.0e32
-_ST_TAG = b"  TS"
+_ST_TAG = b"ST  "
 
 # Maps Geosoft GS_TYPE codes to (name, numpy_dtype, n_components, dummy_value).
 # Codes 4 (GS_FLOAT), 5 (GS_DOUBLE), and 10 (GS_FLOAT3D) are [CONFIRMED] on

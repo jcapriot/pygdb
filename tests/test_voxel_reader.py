@@ -130,7 +130,7 @@ def _build_st_group(valid_vals: np.ndarray, total_cells: int) -> bytes:
     sumsq_s = float((shifted**2).sum()) if valid_cnt else 0.0
     st0 = bytearray(108)
     struct.pack_into("<I", st0, 0, VOX_OBJECT_SENTINEL)
-    st0[4:8] = b"  TS"
+    st0[4:8] = b"ST  "
     struct.pack_into("<3I", st0, 8, 1, valid_cnt, dummy_cnt)
     struct.pack_into("<5d", st0, 20, vmin, vmin, vmax, sum_s, sumsq_s)
     c0 = _tlv_node(TLV_CHUNK_MAGIC, b"\x00" * 16, bytes(st0))

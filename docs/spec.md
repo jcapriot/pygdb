@@ -1738,7 +1738,7 @@ little-endian 32-byte object/member TLV header already seen in `.gdb`
    - `CHUNK 00`: `origin_center` (`<3d`, **cell-center** of bottom-SW cell `(0, 0, 0)`), followed by `dx[nx]`, `dy[ny]`, `dz[nz]` (`<d` arrays, bottom-to-top in Z), followed by nested TLV groups:
      - `GROUP "IPJ"`: identical to §8's 560-byte `IPJ` member 0 (shifted `-92 B` without `.gdb` blob preamble) + optional 72-byte member 4 (`authority` + `uint32` EPSG code, e.g. `EPSG:26720`) **[CONFIRMED]**.
      - `GROUP "META"`: zlib-compressed Geosoft metadata streams **[CONFIRMED]**.
-     - `GROUP "ST"`: member 0 (`0xFFCC1A00`, `"  TS"`, `version=1`, `valid_count`, `dummy_count`, `min`, `shift`, `max`, `sum(x - shift)`, `sum((x - shift)^2)`) + member 1 histogram **[CONFIRMED]** (computed on Euclidean magnitude `||V||` for `.geosoft_vectorvoxel`).
+     - `GROUP "ST"`: member 0 (`0xFFCC1A00`, `"ST  "`, `version=1`, `valid_count`, `dummy_count`, `min`, `shift`, `max`, `sum(x - shift)`, `sum((x - shift)^2)`) + member 1 histogram **[CONFIRMED]** (computed on Euclidean magnitude `||V||` for `.geosoft_vectorvoxel`).
    - `CHUNK 01` (and optional `CHUNK 02`): 16-byte GUIDs/hashes **[LIKELY]**.
 
 ### 14.3 Sibling `.geosoft_3dv` note — **[CONFIRMED]**
