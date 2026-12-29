@@ -220,6 +220,9 @@ class GDB:
         self._channels_by_name: dict[str, list[ChannelRecord]] | None = None
         self._lines_by_name: dict[str, list[LineRecord]] | None = None
         self._blob_index: dict[tuple[int, int], BlobHeader] | None = None
+        # (line slot, channel slot) pairs that have a blob the directory does
+        # not list as live, left out of `_blob_index` (see `_ensure_blob_index`)
+        self._unlisted_pairs: set[tuple[int, int]] = set()
         self._coordinate_systems: list[str] | None = None
         self._coordinate_channels: dict[str, str | None] | None = None
         self._channel_settings: dict[str, dict[str, str]] | None = None
@@ -676,6 +679,7 @@ class GDB:
             elif status == DIRECTORY_INVALID:
                 invalid.append(key)
         if skipped and not self.include_unlisted_blobs:
+            self._unlisted_pairs = set(skipped)
             for key in skipped:
                 del index[key]
             channel_names = {c.index: c.name for c in self.channels}
@@ -1030,7 +1034,18 @@ class GDB:
             blob = self._ensure_blob_index().get((line_rec.index, chan_rec.index))
         else:
             chan_rec, blob = self._resolve_channel_on_line(line_rec, channel)
-        if blob is None:
+        if blob is not None:
+            pass
+        elif (line_rec.index, chan_rec.index) in self._unlisted_pairs:
+            warnings.warn(
+                f"{self.path}: line {line_rec.name!r}, channel "
+                f"{chan_rec.name!r} has a data blob, but the file's blob "
+                f"directory does not list it as live, so it was left out. "
+                f"Pass include_unlisted_blobs=True to read it",
+                GDBParseWarning,
+                stacklevel=3,
+            )
+        else:
             warnings.warn(
                 f"{self.path}: no data blob for line {line_rec.name!r}, "
                 f"channel {chan_rec.name!r} -- this (line, channel) pair "
@@ -1090,6 +1105,31 @@ class GDB:
                 file=self._file,
             )
             yield c, values
+
+    @staticmethod
+    def _empty_channels(pairs) -> set[int]:
+        """
+        Channel slots whose data blob header says it holds no rows.
+
+        Parameters
+        ----------
+        pairs : list of (ChannelRecord, BlobHeader)
+            A line's channels with data, as `_channels_with_data_on_line` returns them.
+
+        Returns
+        -------
+        set of int
+            The `index` of each channel whose blob header has `row_count == 0`.
+
+        Notes
+        -----
+        **[CONFIRMED]** on real files: a blob can exist with a header row
+        count of 0 (an empty string channel on every line of one file, a
+        few date, time and inclination channels on some lines of two
+        others). The header says the blob is empty, so a decoded length of
+        0 agrees with it and is not a sign of truncation.
+        """
+        return {c.index for c, blob in pairs if blob.row_count == 0}
 
     def _disambiguate_names(
         self, line_rec: LineRecord, decoded: list[tuple[ChannelRecord, np.ndarray]]
@@ -1288,6 +1328,8 @@ class GDB:
         names its channels consistently enough for this reader to
         guess which one(s) you'd want without risking guessing wrong.
         """
+        pairs = self._channels_with_data_on_line(line_rec)
+        empty = self._empty_channels(pairs)
         decoded = [
             (
                 c,
@@ -1300,7 +1342,7 @@ class GDB:
                     file=self._file,
                 ),
             )
-            for c, blob in self._channels_with_data_on_line(line_rec)
+            for c, blob in pairs
         ]
         station_length = max((len(values) for _c, values in decoded), default=0)
 
@@ -1310,16 +1352,17 @@ class GDB:
                 station_dim = "station"
             else:
                 station_dim = f"{var_name}_station"
-                warnings.warn(
-                    f"{self.path}: line {line_rec.name!r} channel {c.name!r} "
-                    f"decoded {len(values)} row(s), expected {station_length} "
-                    f"(the max across this line's channels) -- likely "
-                    f"truncated; keeping its own {len(values)}-row dimension "
-                    f"{station_dim!r} rather than cutting other channels down "
-                    f"to match",
-                    GDBParseWarning,
-                    stacklevel=3,
-                )
+                if c.index not in empty:
+                    warnings.warn(
+                        f"{self.path}: line {line_rec.name!r} channel {c.name!r} "
+                        f"decoded {len(values)} row(s), expected {station_length} "
+                        f"(the max across this line's channels) -- likely "
+                        f"truncated; keeping its own {len(values)}-row dimension "
+                        f"{station_dim!r} rather than cutting other channels down "
+                        f"to match",
+                        GDBParseWarning,
+                        stacklevel=3,
+                    )
 
             dims = (station_dim, f"{var_name}_bin") if c.is_array else (station_dim,)
             attrs = {"type_name": c.type_name, "format_name": c.format_name}
@@ -1408,6 +1451,7 @@ class GDB:
             pairs = self._channels_with_data_on_line(line_rec)
             if not pairs:
                 continue
+            empty = self._empty_channels(pairs)
             decoded = [
                 (
                     c,
@@ -1423,21 +1467,23 @@ class GDB:
                 for c, blob in pairs
             ]
             row_count = max((len(values) for _c, values in decoded), default=0)
-            line_entries.append((line_rec, decoded, row_count))
+            line_entries.append((line_rec, decoded, row_count, empty))
 
         if not line_entries:
             return xr.Dataset()
 
-        max_station = max(row_count for _lr, _d, row_count in line_entries)
+        max_station = max(row_count for _lr, _d, row_count, _e in line_entries)
         n_lines = len(line_entries)
 
         channel_var_names: dict[ChannelRecord, str] = {}
         channel_order: list[ChannelRecord] = []
         channel_line_values: dict[ChannelRecord, list[tuple[int, np.ndarray]]] = {}
 
-        for line_index, (line_rec, decoded, row_count) in enumerate(line_entries):
+        for line_index, (line_rec, decoded, row_count, empty) in enumerate(
+            line_entries
+        ):
             for var_name, c, values in self._disambiguate_names(line_rec, decoded):
-                if len(values) != row_count:
+                if len(values) != row_count and c.index not in empty:
                     warnings.warn(
                         f"{self.path}: line {line_rec.name!r} channel "
                         f"{c.name!r} decoded {len(values)} row(s), expected "
@@ -1520,10 +1566,10 @@ class GDB:
         return xr.Dataset(
             data_vars,
             coords={
-                "line": (["line"], [lr.name for lr, _d, _rc in line_entries]),
+                "line": (["line"], [lr.name for lr, _d, _rc, _e in line_entries]),
                 "line_category": (
                     ["line"],
-                    [lr.category_name for lr, _d, _rc in line_entries],
+                    [lr.category_name for lr, _d, _rc, _e in line_entries],
                 ),
             },
             attrs={"path": self.path},
@@ -1650,6 +1696,32 @@ class GDB:
             if z_channel is None:
                 z_channel = detected["Z"]  # stays None (all-zero Z) if unconfirmed
 
+        listed_names = {
+            c.name
+            for line_rec in self.lines
+            for c, _blob in self._channels_with_data_on_line(line_rec)
+        }
+        never_listed = [n for n in (x_channel, y_channel) if n not in listed_names]
+        if never_listed:
+            unlisted_names = {
+                c.name
+                for c in self.channels
+                if any(k[1] == c.index for k in self._unlisted_pairs)
+            }
+            hint = (
+                "; the file has blobs for them that its blob directory does not list as "
+                "live (pass include_unlisted_blobs=True to read them)"
+                if any(n in unlisted_names for n in never_listed)
+                else ""
+            )
+            warnings.warn(
+                f"{self.path}: the coordinate channel(s) {never_listed!r} have no listed "
+                f"data on any line, so every line will be skipped{hint}. Pass x_channel= "
+                f"and y_channel= to use other channels",
+                GDBParseWarning,
+                stacklevel=2,
+            )
+
         with Workspace(path, mode="a") as ws:
             file_group = ws.create_entity(
                 ContainerGroup, entity={"name": Path(self.path).stem}
@@ -1659,6 +1731,7 @@ class GDB:
                 pairs = self._channels_with_data_on_line(line_rec)
                 if not pairs:
                     continue
+                empty = self._empty_channels(pairs)
 
                 decoded = [
                     (
@@ -1689,14 +1762,15 @@ class GDB:
                         for n, c in ((x_channel, x_chan), (y_channel, y_chan))
                         if c is None
                     ]
-                    warnings.warn(
-                        f"{self.path}: line {line_rec.name!r} has no data for "
-                        f"{missing!r} -- can't place its points; skipping this "
-                        f"line entirely (pass x_channel=/y_channel= if this file "
-                        f"uses different coordinate channel names)",
-                        GDBParseWarning,
-                        stacklevel=2,
-                    )
+                    if any(n not in never_listed for n in missing):
+                        warnings.warn(
+                            f"{self.path}: line {line_rec.name!r} has no data for "
+                            f"{missing!r} -- can't place its points; skipping this "
+                            f"line entirely (pass x_channel=/y_channel= if this file "
+                            f"uses different coordinate channel names)",
+                            GDBParseWarning,
+                            stacklevel=2,
+                        )
                     continue
 
                 n_vertices = len(x_values)
@@ -1772,15 +1846,16 @@ class GDB:
                             stacklevel=2,
                         )
                     if len(values) != n_vertices:
-                        warnings.warn(
-                            f"{self.path}: line {line_rec.name!r} channel {c.name!r} "
-                            f"decoded {len(values)} row(s), expected {n_vertices} "
-                            f"(this line's vertex count) -- geoh5 data must match "
-                            f"the object's vertex count exactly; skipping this "
-                            f"channel",
-                            GDBParseWarning,
-                            stacklevel=2,
-                        )
+                        if c.index not in empty:
+                            warnings.warn(
+                                f"{self.path}: line {line_rec.name!r} channel {c.name!r} "
+                                f"decoded {len(values)} row(s), expected {n_vertices} "
+                                f"(this line's vertex count) -- geoh5 data must match "
+                                f"the object's vertex count exactly; skipping this "
+                                f"channel",
+                                GDBParseWarning,
+                                stacklevel=2,
+                            )
                         continue
 
                     description = f"{c.type_name} / {c.format_name}"
@@ -1816,6 +1891,7 @@ class GDB:
         channel: ChannelRecord,
         var_name: str,
         pd,
+        empty: bool = False,
     ) -> np.ndarray:
         """
         Pad `values` out to `row_count`.
@@ -1844,6 +1920,10 @@ class GDB:
         pd : module
             The already-imported `pandas` module (passed in by
             `to_dataframe` rather than imported again here).
+        empty : bool, default False
+            True when the channel's blob header says it holds no rows. The
+            padding then agrees with the header and happens without the
+            truncation warning.
 
         Returns
         -------
@@ -1882,15 +1962,16 @@ class GDB:
         """
         if len(values) == row_count:
             return values
-        warnings.warn(
-            f"{self.path}: line {line_rec.name!r} channel {channel.name!r} "
-            f"decoded {len(values)} row(s), expected {row_count} (the max "
-            f"across this line's channels) -- likely truncated; padding "
-            f"{var_name!r} with missing values rather than dropping the "
-            f"channel or truncating the others to match",
-            GDBParseWarning,
-            stacklevel=3,
-        )
+        if not empty:
+            warnings.warn(
+                f"{self.path}: line {line_rec.name!r} channel {channel.name!r} "
+                f"decoded {len(values)} row(s), expected {row_count} (the max "
+                f"across this line's channels) -- likely truncated; padding "
+                f"{var_name!r} with missing values rather than dropping the "
+                f"channel or truncating the others to match",
+                GDBParseWarning,
+                stacklevel=3,
+            )
         return pd.Series(values).reindex(range(row_count)).to_numpy()
 
     def to_dataframe(self, line: LineRef | None = None) -> pd.DataFrame:
@@ -2003,6 +2084,7 @@ class GDB:
                 for c, blob in pairs
             ]
             row_count = max((len(values) for _c, values in decoded), default=0)
+            empty = self._empty_channels(pairs)
 
             columns: dict[str, object] = {}
             if whole_file:
@@ -2037,6 +2119,7 @@ class GDB:
                             c,
                             f"{var_name}[{j}]",
                             pd,
+                            empty=c.index in empty,
                         )
                 else:
                     columns[var_name] = self._pad_to_length(
@@ -2046,6 +2129,7 @@ class GDB:
                         c,
                         var_name,
                         pd,
+                        empty=c.index in empty,
                     )
             frames.append(pd.DataFrame(columns))
 
