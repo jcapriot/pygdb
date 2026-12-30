@@ -10,6 +10,30 @@ from there.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-29
+
+### Removed
+
+- No more Windows x86 (32-bit) wheels. numpy 2.6.0 publishes none, and the 32-bit
+  test install had to be pinned to an older numpy to pass. 32-bit Windows installs
+  now build from the source distribution (needs a Rust toolchain). Windows AMD64
+  and ARM64 wheels are unchanged.
+
+### Added
+
+- `read_voxel` and `read_voxel_header` for Geosoft voxel files, returning
+  `VoxelData`, `VoxelHeader` and `VoxelStats` (from the voxel's stored min, max,
+  sum and counts, which match the data on 64 of the 71 public files checked).
+  Both native and pure Python decoders handle tiles split over several chunks.
+- `read_surface` for `.geosoft_surface` files (OLE2), returning `GeoSurfaceFile`,
+  `GeoSurface` and `GeoSurfaceComponent` (vertices, normals and triangles).
+- `read_map` for OLE2 `.map` files, returning `GeosoftMap`, `MapView` and the
+  vector, text and polyline types. A map in another container is rejected with a
+  clear error. `SurfaceParseWarning`, `MapParseWarning` and `VoxelParseWarning`
+  report what each reader could not interpret.
+- A spec section on how these formats relate to `.gdb` (§17), and notes on where
+  the public deliveries behind them are published.
+
 ### Fixed
 
 - A blob whose header says it has no rows (an empty string channel, or a few date,

@@ -1,6 +1,6 @@
 [package]
 name = "pygdb-native"
-version = "0.5.1"
+version = "0.6.0"
 edition = "2021"
 description = "Optional Rust-accelerated backend for python-gdb (pygdb._native)"
 license = "MIT"
