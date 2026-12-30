@@ -192,18 +192,13 @@ environment = { PATH = "$HOME/.cargo/bin:$PATH", MACOSX_DEPLOYMENT_TARGET = "10.
 # GitHub-hosted Windows runners already ship a Rust toolchain (cibuildwheel's
 # own FAQ example for Windows only adds extra targets, not a fresh
 # install). Full set for reference/local use -- .github/workflows/wheels.yml
-# overrides this per-runner via CIBW_ARCHS: AMD64/x86 build natively on
-# windows-latest (x86 is a normal cross-linked target from an x64 MSVC
-# host, not a foreign arch); ARM64 builds natively on windows-11-arm (GA,
+# overrides this per-runner via CIBW_ARCHS: AMD64 builds natively on
+# windows-latest; ARM64 builds natively on windows-11-arm (GA,
 # free hosted runner as of 2026) instead of being cross-compiled from
-# windows-latest. `rustup target add` for both non-default targets is
+# windows-latest. `rustup target add` for the non-default target is
 # left unconditional here rather than split per-runner -- adding a target
 # that's already installed (e.g. aarch64 on windows-11-arm, if that's its
 # native default) is a harmless no-op, and it's not worth a more precise,
 # harder-to-verify conditional for what's at most a few wasted seconds.
-before-all = "rustup target add aarch64-pc-windows-msvc i686-pc-windows-msvc"
-archs = ["AMD64", "x86", "ARM64"]
-# numpy 2.6.0 ships no win32 wheel, so the 32-bit test install fell back to
-# building numpy from source and failed. Wheels only makes pip pick the newest
-# release that has one (2.5.5 there). Drop this along with the win32 build.
-environment = { PIP_ONLY_BINARY = "numpy" }
+before-all = "rustup target add aarch64-pc-windows-msvc"
+archs = ["AMD64", "ARM64"]
